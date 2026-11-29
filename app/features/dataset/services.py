@@ -7,9 +7,11 @@ from typing import Optional
 
 from flask import request
 from splent_framework.services.BaseService import BaseService
+from werkzeug.utils import secure_filename
 
 from app.features.auth.services import AuthenticationService
-from app.features.dataset.models import DataSet, DSMetaData, DSViewRecord
+from app.features.dataset.game_csv_validator import is_csv_filename, validate_game_csv_bytes, validate_game_csv_file
+from app.features.dataset.models import DataSet, DSMetaData, DSViewRecord, GameDataset
 from app.features.dataset.repositories import (
     AuthorRepository,
     DataSetRepository,
@@ -17,6 +19,8 @@ from app.features.dataset.repositories import (
     DSDownloadRecordRepository,
     DSMetaDataRepository,
     DSViewRecordRepository,
+    GameDatasetFileRepository,
+    GameDataSetRepository,
 )
 from app.features.featuremodel.repositories import FeatureModelRepository, FMMetaDataRepository
 from app.features.hubfile.repositories import (
@@ -255,6 +259,138 @@ class DataSetService(BaseService):
     def get_uvlhub_doi(self, dataset: DataSet) -> str:
         domain = os.getenv("DOMAIN", "localhost")
         return f"http://{domain}/doi/{dataset.ds_meta_data.dataset_doi}"
+
+
+def free_filename(folder: str, filename: str) -> str:
+    """Return *filename*, or ``"name (n).ext"`` if it already exists in *folder*."""
+    if not os.path.exists(os.path.join(folder, filename)):
+        return filename
+    base, ext = os.path.splitext(filename)
+    i = 1
+    while os.path.exists(os.path.join(folder, f"{base} ({i}){ext}")):
+        i += 1
+    return f"{base} ({i}){ext}"
+
+
+class GameDataSetService(BaseService):
+    """Upload flow of GameHub datasets: one or more validated Steam games CSV files."""
+
+    def __init__(self):
+        super().__init__(GameDataSetRepository())
+        self.file_repository = GameDatasetFileRepository()
+        self.author_repository = AuthorRepository()
+        self.dsmetadata_repository = DSMetaDataRepository()
+
+    @staticmethod
+    def get_folder(game_dataset: GameDataset) -> str:
+        # "game_dataset_<id>" rather than "dataset_<id>": GameDataset ids come
+        # from their own table and would collide with the UVL DataSet folders.
+        working_dir = os.getenv("WORKING_DIR", "")
+        return os.path.join(working_dir, "uploads", f"user_{game_dataset.user_id}", f"game_dataset_{game_dataset.id}")
+
+    def save_temp_csv(self, file, current_user) -> dict:
+        """Validate an uploaded CSV and, only if it is valid, store it in the user's temp folder."""
+        if not file or not is_csv_filename(file.filename):
+            return {"status": "error", "code": 400, "message": "No valid file: only .csv files are accepted"}
+
+        filename = secure_filename(file.filename)
+        if not is_csv_filename(filename):
+            return {"status": "error", "code": 400, "message": "No valid file: invalid file name"}
+
+        content = file.read()
+        errors = validate_game_csv_bytes(content, filename)
+        if errors:
+            return {
+                "status": "error",
+                "code": 400,
+                "message": f"{filename} is not a valid GameHub CSV",
+                "errors": errors,
+            }
+
+        temp_folder = current_user.temp_folder()
+        os.makedirs(temp_folder, exist_ok=True)
+        filename = free_filename(temp_folder, filename)
+        try:
+            with open(os.path.join(temp_folder, filename), "wb") as target:
+                target.write(content)
+        except OSError as exc:
+            return {"status": "error", "code": 500, "message": str(exc)}
+
+        return {"status": "ok", "code": 200, "message": "CSV uploaded and validated successfully", "filename": filename}
+
+    def _temp_csv_paths(self, filenames: list[str], current_user) -> list[str]:
+        """Resolve the form's filenames to temp-folder paths, re-validating every file.
+
+        The form is client input: names must be plain file names (no path
+        traversal), unique, and point to a CSV that still passes validation.
+        """
+        if len(set(filenames)) != len(filenames):
+            raise ValueError("The same CSV file was submitted more than once")
+
+        temp_folder = current_user.temp_folder()
+        paths = []
+        for filename in filenames:
+            if not is_csv_filename(filename) or "/" in filename or "\\" in filename or filename.startswith("."):
+                raise ValueError(f"Invalid file name: {filename}")
+            path = os.path.join(temp_folder, filename)
+            if not os.path.isfile(path):
+                raise ValueError(f"{filename} was not found, please upload it again")
+            errors = validate_game_csv_file(path)
+            if errors:
+                raise ValueError("; ".join(errors))
+            paths.append(path)
+        return paths
+
+    def create_from_form(self, form, current_user) -> GameDataset:
+        paths = self._temp_csv_paths(form.get_csv_filenames(), current_user)
+        main_author = {
+            "name": f"{current_user.profile.surname}, {current_user.profile.name}",
+            "affiliation": current_user.profile.affiliation,
+            "orcid": current_user.profile.orcid,
+        }
+        try:
+            dsmetadata = self.dsmetadata_repository.create(commit=False, **form.get_dsmetadata())
+            for author_data in [main_author] + form.get_authors():
+                author = self.author_repository.create(commit=False, ds_meta_data_id=dsmetadata.id, **author_data)
+                dsmetadata.authors.append(author)
+
+            game_dataset = self.create(commit=False, user_id=current_user.id, ds_meta_data_id=dsmetadata.id)
+            for path in paths:
+                checksum, size = calculate_checksum_and_size(path)
+                game_file = self.file_repository.create(
+                    commit=False,
+                    game_dataset_id=game_dataset.id,
+                    name=os.path.basename(path),
+                    checksum=checksum,
+                    size=size,
+                )
+                game_dataset.files.append(game_file)
+            self.repository.session.commit()
+        except Exception:
+            self.repository.session.rollback()
+            raise
+        return game_dataset
+
+    def move_csv_files(self, game_dataset: GameDataset, current_user) -> None:
+        source_dir = current_user.temp_folder()
+        dest_dir = self.get_folder(game_dataset)
+        os.makedirs(dest_dir, exist_ok=True)
+        for game_file in game_dataset.files:
+            shutil.move(os.path.join(source_dir, game_file.name), os.path.join(dest_dir, game_file.name))
+
+    def upload_game_dataset(self, form, current_user) -> dict:
+        """Persist a GameHub dataset with its CSV files. Zenodo sync is handled separately."""
+        try:
+            game_dataset = self.create_from_form(form=form, current_user=current_user)
+            self.move_csv_files(game_dataset, current_user)
+        except ValueError as exc:
+            return {"status": "error", "code": 400, "message": str(exc)}
+        except Exception as exc:
+            logger.exception("Exception while creating GameHub dataset: %s", exc)
+            return {"status": "error", "code": 500, "message": "The GameHub dataset could not be created"}
+
+        logger.info("Created GameHub dataset: %s", game_dataset.id)
+        return {"status": "ok", "code": 200, "message": "GameHub dataset uploaded successfully"}
 
 
 class AuthorService(BaseService):
