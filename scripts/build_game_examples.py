@@ -34,6 +34,8 @@ COLUMNS = {
     "negative_reviews": "Negative",
 }
 
+MANDATORY = ["app_id", "name", "release_date", "price", "windows", "mac", "linux", "developers", "genres"]
+
 OUTPUT_DIR = os.path.join(os.path.dirname(__file__), "..", "app", "features", "dataset", "game_examples")
 
 
@@ -111,7 +113,7 @@ def read_games(path):
         for row in reader:
             game = dict(zip(header, row))
             game["release_date"] = parse_date(game["Release date"])
-            if game["release_date"]:
+            if all(game["release_date"] if column == "release_date" else game[COLUMNS[column]] for column in MANDATORY):
                 yield game
 
 
@@ -121,7 +123,7 @@ def main(path):
     for file_name, filters in FILES.items():
         selected = [game for game in games if all(matches(game) for matches in filters)][:GAMES_PER_FILE]
         with open(os.path.join(OUTPUT_DIR, file_name), "w", newline="", encoding="utf-8") as target:
-            writer = csv.writer(target)
+            writer = csv.writer(target, lineterminator="\n")
             writer.writerow(COLUMNS)
             for game in selected:
                 writer.writerow(
