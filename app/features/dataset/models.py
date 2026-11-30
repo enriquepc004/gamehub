@@ -110,6 +110,7 @@ class DataSet(db.Model):
 
     def to_dict(self):
         return {
+            "dataset_type": "uvl",
             "title": self.ds_meta_data.title,
             "id": self.id,
             "created_at": self.created_at,
@@ -184,6 +185,48 @@ class GameDataset(BaseDataset):
 
     files = db.relationship("GameDatasetFile", back_populates="game_dataset", cascade="all, delete-orphan")
 
+    def get_file_total_size(self):
+        return sum(file.size for file in self.files)
+
+    def get_file_total_size_for_human(self):
+        from app.features.dataset.services import SizeService
+
+        return SizeService().get_human_readable_size(self.get_file_total_size())
+
+    def get_uvlhub_doi(self):
+        from app.features.dataset.services import DataSetService
+
+        return DataSetService().get_uvlhub_doi(self)
+
+    def to_dict(self):
+        """Same keys as DataSet.to_dict, so the explorer can list both types together."""
+        meta = self.ds_meta_data
+        return {
+            "dataset_type": "gamehub",
+            "title": meta.title,
+            "id": self.id,
+            "created_at": self.created_at,
+            "created_at_timestamp": int(self.created_at.timestamp()),
+            "description": meta.description,
+            "authors": [author.to_dict() for author in meta.authors],
+            "publication_type": meta.publication_type.name.replace("_", " ").title(),
+            "publication_doi": meta.publication_doi,
+            "dataset_doi": meta.dataset_doi,
+            "tags": meta.tags.split(",") if meta.tags else [],
+            "url": self.get_uvlhub_doi(),
+            "download": f'{request.host_url.rstrip("/")}/dataset/game/download/{self.id}',
+            "zenodo": (
+                f"https://zenodo.org/record/{meta.deposition_id}" if meta.dataset_doi and meta.deposition_id else None
+            ),
+            "files": [file.to_dict() for file in self.files],
+            "files_count": len(self.files),
+            "total_size_in_bytes": self.get_file_total_size(),
+            "total_size_in_human_format": self.get_file_total_size_for_human(),
+        }
+
+    def __repr__(self):
+        return f"GameDataset<{self.id}>"
+
 
 class GameDatasetFile(db.Model):
     __tablename__ = "game_dataset_file"
@@ -195,3 +238,14 @@ class GameDatasetFile(db.Model):
     size = db.Column(db.Integer, nullable=False)
 
     game_dataset = db.relationship("GameDataset", back_populates="files")
+
+    def to_dict(self):
+        from app.features.dataset.services import SizeService
+
+        return {
+            "id": self.id,
+            "name": self.name,
+            "checksum": self.checksum,
+            "size_in_bytes": self.size,
+            "size_in_human_format": SizeService().get_human_readable_size(self.size),
+        }
