@@ -126,11 +126,7 @@ def subdomain_index(doi):
     if dataset is None:
         # DSViewRecord points at data_set, so GameHub views are not recorded yet
         game_dataset = GameDataset.query.filter_by(ds_meta_data_id=ds_meta_data.id).first_or_404()
-        return render_template("dataset/view_game_dataset.html", dataset=game_dataset)
-
-    if dataset is None:
-        game_dataset = GameDataset.query.filter_by(ds_meta_data_id=ds_meta_data.id).first_or_404()
-        return render_game_csv_preview(game_dataset)
+        return render_game_csv_preview(game_dataset, "dataset/view_game_dataset.html")
 
     # Save the cookie to the user's browser
     user_cookie = ds_view_record_service.create_cookie(dataset=dataset)
@@ -157,10 +153,10 @@ def get_unsynchronized_dataset(dataset_id):
 @login_required
 def view_owned_game_dataset(dataset_id):
     dataset = GameDataset.query.filter_by(id=dataset_id, user_id=current_user.id).first_or_404()
-    return render_game_csv_preview(dataset)
+    return render_game_csv_preview(dataset, "dataset/view_game_csv_preview.html")
 
 
-def render_game_csv_preview(dataset):
+def render_game_csv_preview(dataset, template):
     files = sorted(dataset.files, key=lambda file: (file.name.casefold(), file.id))
     selected_id = request.args.get("csv")
     selected_file = next((file for file in files if str(file.id) == selected_id), None)
@@ -179,7 +175,7 @@ def render_game_csv_preview(dataset):
             unavailable = True
 
     return render_template(
-        "dataset/view_game_csv_preview.html",
+        template,
         dataset=dataset,
         files=files,
         selected_file=selected_file,
