@@ -54,7 +54,9 @@ class FeatureModelForm(FlaskForm):
         }
 
 
-class DataSetForm(FlaskForm):
+class BaseDataSetForm(FlaskForm):
+    """Metadata shared by every dataset type: title, description, DOI, tags and authors."""
+
     title = StringField("Title", validators=[DataRequired()])
     desc = TextAreaField("Description", validators=[DataRequired()])
     publication_type = SelectField(
@@ -66,7 +68,6 @@ class DataSetForm(FlaskForm):
     dataset_doi = StringField("Dataset DOI", validators=[Optional(), URL()])
     tags = StringField("Tags (separated by commas)")
     authors = FieldList(FormField(AuthorForm))
-    feature_models = FieldList(FormField(FeatureModelForm), min_entries=1)
 
     submit = SubmitField("Submit")
 
@@ -92,5 +93,18 @@ class DataSetForm(FlaskForm):
     def get_authors(self):
         return [author.get_author() for author in self.authors]
 
+
+class DataSetForm(BaseDataSetForm):
+    feature_models = FieldList(FormField(FeatureModelForm), min_entries=1)
+
     def get_feature_models(self):
         return [fm.get_feature_model() for fm in self.feature_models]
+
+
+class GameDataSetForm(BaseDataSetForm):
+    # Names of the CSV files already validated and stored in the user's temp
+    # folder by the Dropzone upload endpoint.
+    csv_files = FieldList(StringField("CSV filename", validators=[DataRequired()]), min_entries=1)
+
+    def get_csv_filenames(self):
+        return [entry.data for entry in self.csv_files]

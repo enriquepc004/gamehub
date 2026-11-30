@@ -15,7 +15,8 @@ from flask_login import current_user, login_required
 
 from app import db
 from app.features.dataset import dataset_bp
-from app.features.dataset.forms import DataSetForm
+from app.features.dataset.forms import DataSetForm, GameDataSetForm
+from app.features.dataset.game_csv_validator import GAMEHUB_COLUMNS, MANDATORY_COLUMNS
 from app.features.dataset.models import GameDataset
 from app.features.dataset.services import (
     DataSetService,
@@ -23,12 +24,14 @@ from app.features.dataset.services import (
     DSDownloadRecordService,
     DSMetaDataService,
     DSViewRecordService,
+    GameDataSetService,
 )
 
 logger = logging.getLogger(__name__)
 
 
 dataset_service = DataSetService()
+game_dataset_service = GameDataSetService()
 dsmetadata_service = DSMetaDataService()
 doi_mapping_service = DOIMappingService()
 ds_view_record_service = DSViewRecordService()
@@ -49,6 +52,57 @@ def upload_dataset():
 
     result = dataset_service.upload_dataset(form=form, current_user=current_user)
     return jsonify({"message": result["message"]}), result["code"]
+
+
+@dataset_bp.route("/dataset/game/upload", methods=["GET"])
+@login_required
+def create_game_dataset():
+    return render_template(
+        "dataset/upload_game_dataset.html",
+        form=GameDataSetForm(),
+        mandatory_columns=MANDATORY_COLUMNS,
+        optional_columns=[column for column in GAMEHUB_COLUMNS if column not in MANDATORY_COLUMNS],
+    )
+
+
+def _flatten_errors(errors):
+    """Yield the plain messages nested in WTForms' errors (subforms and field lists nest dicts/lists)."""
+    if isinstance(errors, dict):
+        errors = errors.values()
+    if isinstance(errors, (list, tuple, type({}.values()))):
+        for item in errors:
+            yield from _flatten_errors(item)
+    else:
+        yield str(errors)
+
+
+def _form_errors_as_text(errors) -> str:
+    messages = []
+    for field, field_errors in errors.items():
+        if field == "csv_files":
+            messages.append("at least one valid CSV file must be uploaded")
+        else:
+            messages.extend(f"{field}: {message}" for message in dict.fromkeys(_flatten_errors(field_errors)))
+    return "; ".join(messages)
+
+
+@dataset_bp.route("/dataset/game/upload", methods=["POST"])
+@login_required
+def upload_game_dataset():
+    form = GameDataSetForm()
+    if not form.validate_on_submit():
+        return jsonify({"message": _form_errors_as_text(form.errors)}), 400
+
+    result = game_dataset_service.upload_game_dataset(form=form, current_user=current_user)
+    return jsonify({"message": result["message"]}), result["code"]
+
+
+@dataset_bp.route("/dataset/game/file/upload", methods=["POST"])
+@login_required
+def upload_game_csv():
+    result = game_dataset_service.save_temp_csv(request.files.get("file"), current_user)
+    payload = {k: result[k] for k in ("message", "filename", "errors") if k in result}
+    return jsonify(payload), result["code"]
 
 
 @dataset_bp.route("/dataset/list", methods=["GET", "POST"])
