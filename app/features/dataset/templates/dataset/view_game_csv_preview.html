@@ -1,0 +1,78 @@
+{% extends "base_template.html" %}
+
+{% block title %}{{ dataset.ds_meta_data.title }}{% endblock %}
+
+{% block content %}
+<a href="{{ url_for('explore.index') }}" class="btn btn-primary btn-sm mb-3">Explore more datasets</a>
+
+<div class="card">
+    <div class="card-body">
+        <p class="text-muted mb-1">GameHub dataset</p>
+        <h1>{{ dataset.ds_meta_data.title }}</h1>
+        <p>{{ dataset.ds_meta_data.description }}</p>
+        {% if dataset.ds_meta_data.authors %}
+        <p>Authors: {{ dataset.ds_meta_data.authors | map(attribute='name') | join(', ') }}</p>
+        {% endif %}
+        {% if dataset.ds_meta_data.tags %}
+        <p>Tags: {{ dataset.ds_meta_data.tags }}</p>
+        {% endif %}
+        {% if dataset.ds_meta_data.dataset_doi %}
+        <p>DOI: {{ dataset.ds_meta_data.dataset_doi }}</p>
+        {% endif %}
+    </div>
+</div>
+
+<section class="card" aria-labelledby="csv-preview-heading">
+    <div class="card-body">
+        <h2 id="csv-preview-heading">CSV preview</h2>
+        {% if files %}
+        <form method="get" class="d-flex flex-wrap align-items-end gap-2 mb-3">
+            <div>
+                <label for="gamehub-csv" class="form-label">CSV file</label>
+                <select name="csv" id="gamehub-csv" class="form-select">
+                    {% for file in files %}
+                    <option value="{{ file.id }}"{% if file.id == selected_file.id %} selected{% endif %}>
+                        {{ file.name }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <button class="btn btn-primary" type="submit">Preview file</button>
+        </form>
+
+        <h3 class="h5 text-break" id="csv-preview-filename">{{ selected_file.name }}</h3>
+        {% if unavailable %}
+        <p>This CSV file could not be previewed.</p>
+        {% elif rows %}
+        {% if has_more %}
+        <p>Showing the first {{ preview_limit }} games.</p>
+        {% endif %}
+        <div class="table-responsive" tabindex="0" role="region" aria-labelledby="csv-preview-filename">
+            <table class="table table-sm table-striped align-middle" style="min-width: 50rem">
+                <thead>
+                    <tr>
+                        {% for column, label in columns %}
+                        <th scope="col">{{ label }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                    <tr>
+                        {% for value in row %}
+                        <td class="text-break">{{ value }}</td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p>This CSV file contains no games.</p>
+        {% endif %}
+        {% else %}
+        <p>This dataset has no CSV files.</p>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

@@ -1,3 +1,4 @@
+import csv
 import logging
 import uuid
 
@@ -15,6 +16,8 @@ from flask_login import current_user, login_required
 
 from app.features.dataset import dataset_bp
 from app.features.dataset.forms import DataSetForm
+from app.features.dataset.game_csv_preview import PREVIEW_COLUMNS, PREVIEW_LIMIT, read_game_csv_preview
+from app.features.dataset.models import GameDataset
 from app.features.dataset.services import (
     DataSetService,
     DOIMappingService,
@@ -112,6 +115,10 @@ def subdomain_index(doi):
     # Get dataset
     dataset = ds_meta_data.data_set
 
+    if dataset is None:
+        game_dataset = GameDataset.query.filter_by(ds_meta_data_id=ds_meta_data.id).first_or_404()
+        return render_game_csv_preview(game_dataset)
+
     # Save the cookie to the user's browser
     user_cookie = ds_view_record_service.create_cookie(dataset=dataset)
     resp = make_response(render_template("dataset/view_dataset.html", dataset=dataset))
@@ -131,3 +138,41 @@ def get_unsynchronized_dataset(dataset_id):
         abort(404)
 
     return render_template("dataset/view_dataset.html", dataset=dataset)
+
+
+@dataset_bp.route("/dataset/game/<int:dataset_id>/", methods=["GET"])
+@login_required
+def view_owned_game_dataset(dataset_id):
+    dataset = GameDataset.query.filter_by(id=dataset_id, user_id=current_user.id).first_or_404()
+    return render_game_csv_preview(dataset)
+
+
+def render_game_csv_preview(dataset):
+    files = sorted(dataset.files, key=lambda file: (file.name.casefold(), file.id))
+    selected_id = request.args.get("csv")
+    selected_file = next((file for file in files if str(file.id) == selected_id), None)
+    if selected_id is None and files:
+        selected_file = files[0]
+    elif selected_id is not None and selected_file is None:
+        abort(404)
+
+    rows, has_more = [], False
+    unavailable = False
+    if selected_file is not None:
+        try:
+            rows, has_more = read_game_csv_preview(dataset, selected_file)
+        except (OSError, ValueError, csv.Error):
+            logger.warning("Could not preview GameHub CSV %s", selected_file.id, exc_info=True)
+            unavailable = True
+
+    return render_template(
+        "dataset/view_game_csv_preview.html",
+        dataset=dataset,
+        files=files,
+        selected_file=selected_file,
+        columns=PREVIEW_COLUMNS,
+        rows=rows,
+        has_more=has_more,
+        preview_limit=PREVIEW_LIMIT,
+        unavailable=unavailable,
+    )
