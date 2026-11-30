@@ -121,6 +121,10 @@ def subdomain_index(doi):
 
     # Get dataset
     dataset = ds_meta_data.data_set
+    if dataset is None:
+        # DSViewRecord points at data_set, so GameHub views are not recorded yet
+        game_dataset = GameDataset.query.filter_by(ds_meta_data_id=ds_meta_data.id).first_or_404()
+        return render_template("dataset/view_game_dataset.html", dataset=game_dataset)
 
     # Save the cookie to the user's browser
     user_cookie = ds_view_record_service.create_cookie(dataset=dataset)

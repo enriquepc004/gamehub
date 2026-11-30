@@ -55,3 +55,22 @@ def test_download_game_dataset_zips_its_csv_files(test_client, monkeypatch, tmp_
 
 def test_download_game_dataset_returns_404_for_an_unknown_dataset(test_client):
     assert test_client.get("/dataset/game/download/999").status_code == 404
+
+
+def test_doi_page_shows_a_game_dataset(test_client):
+    dataset_id, _ = _make_game_dataset(test_client.application, file_names=("a.csv", "b.csv"))
+
+    response = test_client.get("/doi/10.1234/steam/")
+
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    assert "Steam games" in page
+    assert "GameHub" in page
+    assert "a.csv" in page and "b.csv" in page
+    assert f"/dataset/game/download/{dataset_id}" in page
+
+
+def test_doi_page_still_returns_404_for_an_unknown_doi(test_client):
+    _make_game_dataset(test_client.application)
+
+    assert test_client.get("/doi/10.1234/unknown/").status_code == 404
