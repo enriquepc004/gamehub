@@ -226,8 +226,11 @@ class DataSetService(BaseService):
 
         return {"status": "ok", "code": 200, "message": "Everything works!"}
 
-    def build_download_archive(self, dataset: DataSet) -> tuple[str, str]:
+    def build_download_archive(self, dataset: DataSet, folder_name: str = None) -> tuple[str, str]:
         """Zip the dataset's uploaded files and return ``(zip_path, filename)``.
+
+        ``folder_name`` is the dataset's folder under ``uploads/user_<id>``: ``dataset_<id>`` unless given
+        (GameHub datasets live in ``game_dataset_<id>``).
 
         ``zip_path`` lives under a fresh tempdir; the caller is responsible for
         sending it (usually via ``send_from_directory``) — Linux keeps the
@@ -238,9 +241,10 @@ class DataSetService(BaseService):
         from zipfile import ZipFile
 
         working_dir = os.getenv("WORKING_DIR", "")
-        source_dir = os.path.join(working_dir, "uploads", f"user_{dataset.user_id}", f"dataset_{dataset.id}")
+        folder_name = folder_name or f"dataset_{dataset.id}"
+        source_dir = os.path.join(working_dir, "uploads", f"user_{dataset.user_id}", folder_name)
         tmp_dir = tempfile.mkdtemp()
-        zip_name = f"dataset_{dataset.id}.zip"
+        zip_name = f"{folder_name}.zip"
         zip_path = os.path.join(tmp_dir, zip_name)
 
         with ZipFile(zip_path, "w") as zipf:

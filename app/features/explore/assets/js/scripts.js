@@ -9,6 +9,12 @@ document.addEventListener('DOMContentLoaded', () => {
     send_query();
 });
 
+// What the result cards need to know about each dataset type (see the #dataset_type filter).
+const DATASET_TYPES = {
+    uvl: {label: 'UVL', downloadPath: id => `/dataset/download/${id}`},
+    gamehub: {label: 'GameHub', downloadPath: id => `/dataset/game/download/${id}`},
+};
+
 function send_query() {
 
     console.log("send query...")
@@ -36,6 +42,7 @@ function send_query() {
                 csrf_token: csrfToken,
                 query: document.querySelector('#query').value,
                 publication_type: document.querySelector('#publication_type').value,
+                dataset_type: document.querySelector('#dataset_type').value,
                 sorting: document.querySelector('[name="sorting"]:checked').value,
             };
 
@@ -82,6 +89,7 @@ function send_query() {
                                     <div class="d-flex align-items-center justify-content-between">
                                         <h3><a href="${dataset.url}">${dataset.title}</a></h3>
                                         <div>
+                                            <span class="badge bg-success" style="cursor: pointer;" onclick="set_dataset_type_as_filter('${dataset.dataset_type}')">${DATASET_TYPES[dataset.dataset_type].label}</span>
                                             <span class="badge bg-primary" style="cursor: pointer;" onclick="set_publication_type_as_query('${dataset.publication_type}')">${dataset.publication_type}</span>
                                         </div>
                                     </div>
@@ -137,7 +145,7 @@ function send_query() {
                                             <a href="${dataset.url}" class="btn btn-outline-primary btn-sm" id="search" style="border-radius: 5px;">
                                                 View dataset
                                             </a>
-                                            <a href="/dataset/download/${dataset.id}" class="btn btn-outline-primary btn-sm" id="search" style="border-radius: 5px;">
+                                            <a href="${DATASET_TYPES[dataset.dataset_type].downloadPath(dataset.id)}" class="btn btn-outline-primary btn-sm" id="search" style="border-radius: 5px;">
                                                 Download (${dataset.total_size_in_human_format})
                                             </a>
                                         </div>
@@ -186,6 +194,12 @@ function set_publication_type_as_query(publicationType) {
     publicationTypeSelect.dispatchEvent(new Event('input', {bubbles: true}));
 }
 
+function set_dataset_type_as_filter(datasetType) {
+    const datasetTypeSelect = document.getElementById('dataset_type');
+    datasetTypeSelect.value = datasetType;
+    datasetTypeSelect.dispatchEvent(new Event('input', {bubbles: true}));
+}
+
 // Guarded: the asset registry serves every feature's script on every page, so
 // this file also loads where the explore form does not exist.
 if (document.getElementById('clear-filters')) {
@@ -203,6 +217,9 @@ function clearFilters() {
     let publicationTypeSelect = document.querySelector('#publication_type');
     publicationTypeSelect.value = "any"; // replace "any" with whatever your default value is
     // publicationTypeSelect.dispatchEvent(new Event('input', {bubbles: true}));
+
+    // Reset the dataset type
+    document.querySelector('#dataset_type').value = "any";
 
     // Reset the sorting option
     let sortingOptions = document.querySelectorAll('[name="sorting"]');
