@@ -6,9 +6,61 @@ from dotenv import load_dotenv
 from splent_framework.seeders.BaseSeeder import BaseSeeder
 
 from app.features.auth.models import User
-from app.features.dataset.models import Author, DataSet, DSMetaData, DSMetrics, PublicationType
+from app.features.dataset.models import (
+    Author,
+    DataSet,
+    DSMetaData,
+    DSMetrics,
+    GameDataset,
+    GameDatasetFile,
+    PublicationType,
+)
+from app.features.dataset.services import calculate_checksum_and_size
 from app.features.featuremodel.models import FeatureModel, FMMetaData
 from app.features.hubfile.models import Hubfile
+
+GAME_DATASETS = [
+    {
+        "title": "Indie roguelikes",
+        "description": "The most reviewed indie roguelikes on Steam, split by release period.",
+        "tags": "roguelike, indie",
+        "files": [
+            "roguelikes_indie_2018_2020.csv",
+            "roguelikes_indie_2021_2023.csv",
+            "roguelikes_indie_2024_2025.csv",
+        ],
+    },
+    {
+        "title": "Free-to-play multiplayer games",
+        "description": "The most reviewed free multiplayer games on Steam, split by genre.",
+        "tags": "free-to-play, multiplayer",
+        "files": [
+            "free_multiplayer_action.csv",
+            "free_multiplayer_strategy.csv",
+            "free_multiplayer_rpg.csv",
+        ],
+    },
+    {
+        "title": "Top rated games",
+        "description": "Steam games with a Metacritic score of 85 or more, split by decade.",
+        "tags": "metacritic, top rated",
+        "files": [
+            "top_rated_2000_2009.csv",
+            "top_rated_2010_2019.csv",
+            "top_rated_2020_2025.csv",
+        ],
+    },
+    {
+        "title": "Strategy games by platform",
+        "description": "The most reviewed strategy games on Steam, split by the system they run on.",
+        "tags": "strategy, windows, mac, linux",
+        "files": [
+            "strategy_windows.csv",
+            "strategy_mac.csv",
+            "strategy_linux.csv",
+        ],
+    },
+]
 
 
 class DataSetSeeder(BaseSeeder):
@@ -122,3 +174,39 @@ class DataSetSeeder(BaseSeeder):
                 feature_model_id=feature_model.id,
             )
             self.seed([uvl_file])
+
+
+class GameDatasetSeeder(BaseSeeder):
+
+    priority = 3
+
+    def run(self):
+        users = [User.query.filter_by(email=email).first() for email in ("user1@example.com", "user2@example.com")]
+        if not all(users):
+            raise Exception("Users not found. Please seed users first.")
+
+        load_dotenv()
+        working_dir = os.getenv("WORKING_DIR", "")
+        src_folder = os.path.join(working_dir, "app", "features", "dataset", "game_examples")
+
+        for i, data in enumerate(GAME_DATASETS):
+            ds_meta_data = DSMetaData(
+                title=data["title"],
+                description=data["description"],
+                publication_type=PublicationType.NONE,
+                dataset_doi=f"10.1234/gamedataset{i+1}",
+                tags=data["tags"],
+                authors=[Author(name=f"Author {i+1}", affiliation=f"Affiliation {i+1}")],
+            )
+            dataset = self.seed([GameDataset(user_id=users[i % 2].id, ds_meta_data=ds_meta_data)])[0]
+
+            # GameDataset ids are independent of DataSet ids, so a folder of its own avoids clashing with UVL uploads
+            dest_folder = os.path.join(working_dir, "uploads", f"user_{dataset.user_id}", f"game_dataset_{dataset.id}")
+            os.makedirs(dest_folder, exist_ok=True)
+
+            files = []
+            for file_name in data["files"]:
+                file_path = shutil.copy(os.path.join(src_folder, file_name), dest_folder)
+                checksum, size = calculate_checksum_and_size(file_path)
+                files.append(GameDatasetFile(game_dataset_id=dataset.id, name=file_name, checksum=checksum, size=size))
+            self.seed(files)

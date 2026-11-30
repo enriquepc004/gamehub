@@ -14,6 +14,7 @@ from flask import (
 )
 from flask_login import current_user, login_required
 
+from app import db
 from app.features.dataset import dataset_bp
 from app.features.dataset.forms import DataSetForm
 from app.features.dataset.game_csv_preview import PREVIEW_COLUMNS, PREVIEW_LIMIT, read_game_csv_preview
@@ -97,6 +98,14 @@ def download_dataset(dataset_id):
     return resp
 
 
+@dataset_bp.route("/dataset/game/download/<int:dataset_id>", methods=["GET"])
+def download_game_dataset(dataset_id):
+    # DSDownloadRecord points at data_set, so GameHub downloads are not recorded yet
+    dataset = db.get_or_404(GameDataset, dataset_id)
+    tmp_dir, zip_name = dataset_service.build_download_archive(dataset, f"game_dataset_{dataset.id}")
+    return send_from_directory(tmp_dir, zip_name, as_attachment=True, mimetype="application/zip")
+
+
 @dataset_bp.route("/doi/<path:doi>/", methods=["GET"])
 def subdomain_index(doi):
 
@@ -114,6 +123,10 @@ def subdomain_index(doi):
 
     # Get dataset
     dataset = ds_meta_data.data_set
+    if dataset is None:
+        # DSViewRecord points at data_set, so GameHub views are not recorded yet
+        game_dataset = GameDataset.query.filter_by(ds_meta_data_id=ds_meta_data.id).first_or_404()
+        return render_template("dataset/view_game_dataset.html", dataset=game_dataset)
 
     if dataset is None:
         game_dataset = GameDataset.query.filter_by(ds_meta_data_id=ds_meta_data.id).first_or_404()

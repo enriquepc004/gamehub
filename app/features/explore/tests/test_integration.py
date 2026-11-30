@@ -6,7 +6,14 @@ import pytest
 
 from app import db
 from app.features.auth.models import User
-from app.features.dataset.models import Author, DataSet, DSMetaData, PublicationType
+from app.features.dataset.models import (
+    Author,
+    DataSet,
+    DSMetaData,
+    GameDataset,
+    GameDatasetFile,
+    PublicationType,
+)
 from app.features.featuremodel.models import FeatureModel, FMMetaData
 
 pytestmark = pytest.mark.integration
@@ -131,3 +138,36 @@ def test_search_without_a_json_body_behaves_like_an_unfiltered_search(test_app, 
         "Car Configurator",
         "Smart Home",
     ]
+
+
+def test_search_returns_game_datasets_with_their_type_and_filters_by_type(test_app, test_client):
+    _seed_corpus(test_app)
+    with test_app.app_context():
+        db.session.add(
+            GameDataset(
+                user_id=_owner().id,
+                created_at=datetime(2024, 4, 1),
+                ds_meta_data=DSMetaData(
+                    title="Indie roguelikes",
+                    description="a game collection",
+                    publication_type=PublicationType.NONE,
+                    dataset_doi="10.1234/roguelikes",
+                    tags="roguelike,indie",
+                ),
+                files=[GameDatasetFile(name="roguelikes.csv", checksum="abc", size=2048)],
+            )
+        )
+        db.session.commit()
+
+    everything = test_client.post("/explore", json={}).get_json()
+    assert [(dataset["title"], dataset["dataset_type"]) for dataset in everything] == [
+        ("Indie roguelikes", "gamehub"),
+        ("Home Banking", "uvl"),
+        ("Car Configurator", "uvl"),
+        ("Smart Home", "uvl"),
+    ]
+    assert everything[0]["url"].endswith("/doi/10.1234/roguelikes")
+    assert everything[0]["total_size_in_human_format"] == "2.0 KB"
+
+    games = test_client.post("/explore", json={"dataset_type": "gamehub"}).get_json()
+    assert [dataset["title"] for dataset in games] == ["Indie roguelikes"]

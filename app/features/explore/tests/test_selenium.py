@@ -15,24 +15,29 @@ Typing "file7" still issues five requests, but the superseded ones are
 cancelled and the page settles on the result of the full query.
 """
 
+from urllib.parse import urlparse
+
 import pytest
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
 from app.features.dataset.models import PublicationType
+from app.features.dataset.seeders import GAME_DATASETS
 from tests.selenium_support import close_driver, get_host_for_selenium_testing, initialize_driver
 
 pytestmark = pytest.mark.e2e
 
 # Seeded development data. Every seeded dataset is synchronized, so all of
 # them are searchable.
-SEEDED_DATASET_TITLES = {
+SEEDED_UVL_TITLES = {
     "Sample dataset 1",
     "Sample dataset 2",
     "Sample dataset 3",
     "Sample dataset 4",
 }
+SEEDED_GAMEHUB_TITLES = {data["title"] for data in GAME_DATASETS}
+SEEDED_DATASET_TITLES = SEEDED_UVL_TITLES | SEEDED_GAMEHUB_TITLES
 SEEDED_DATASET_COUNT = len(SEEDED_DATASET_TITLES)
 
 # "file7.uvl" is the only seeded UVL file whose name contains "file7", and it
@@ -195,10 +200,10 @@ def test_filtering_by_a_publication_type_nobody_uses_empties_the_result_list():
         publication_type.select_by_value("book")
         wait_for_results(driver, 0)
 
-        # Every seeded dataset is a data management plan.
+        # Every seeded UVL dataset is a data management plan; the GameHub ones have no publication type.
         publication_type.select_by_value("datamanagementplan")
-        cards = wait_for_results(driver, SEEDED_DATASET_COUNT)
-        assert card_titles(cards) == SEEDED_DATASET_TITLES
+        cards = wait_for_results(driver, len(SEEDED_UVL_TITLES))
+        assert card_titles(cards) == SEEDED_UVL_TITLES
     finally:
         close_driver(driver)
 
@@ -230,5 +235,51 @@ def test_a_result_card_links_to_the_dataset_and_to_its_download():
 
         download_link = card.find_element(By.CSS_SELECTOR, 'a[href^="/dataset/download/"]')
         assert "Download" in download_link.text
+    finally:
+        close_driver(driver)
+
+
+def test_filtering_by_dataset_type_keeps_only_that_type():
+    driver = initialize_driver()
+    try:
+        host = get_host_for_selenium_testing()
+        open_explore(driver, host)
+        wait_for_results(driver, SEEDED_DATASET_COUNT)
+
+        dataset_type = Select(driver.find_element(By.ID, "dataset_type"))
+
+        dataset_type.select_by_value("gamehub")
+        cards = wait_for_results(driver, len(SEEDED_GAMEHUB_TITLES))
+        assert card_titles(cards) == SEEDED_GAMEHUB_TITLES
+        for card in cards:
+            assert card.find_element(By.CSS_SELECTOR, ".badge.bg-success").text == "GameHub"
+            assert card.find_elements(By.CSS_SELECTOR, 'a[href^="/dataset/game/download/"]')
+
+        dataset_type.select_by_value("uvl")
+        cards = wait_for_results(driver, len(SEEDED_UVL_TITLES))
+        assert card_titles(cards) == SEEDED_UVL_TITLES
+    finally:
+        close_driver(driver)
+
+
+def test_a_gamehub_card_opens_the_dataset_page_with_its_csv_files():
+    title, files = GAME_DATASETS[0]["title"], GAME_DATASETS[0]["files"]
+    driver = initialize_driver()
+    try:
+        host = get_host_for_selenium_testing()
+        # The query drops punctuation, so search the file name without its extension.
+        open_explore(driver, host, query=files[0].removesuffix(".csv"))
+
+        card = wait_for_results(driver, 1)[0]
+        doi_url = card.find_element(By.LINK_TEXT, title).get_attribute("href")
+        assert "/doi/" in doi_url
+        # The DOI url is built from DOMAIN (localhost), which the grid cannot reach, so open its path on the app host.
+        # The route ends in a slash; without it Flask redirects to the grid's unresolvable host name.
+        driver.get(f"{host}{urlparse(doi_url).path}/")
+
+        WebDriverWait(driver, 15).until(EC.presence_of_element_located((By.CSS_SELECTOR, "h1")))
+        assert driver.find_element(By.CSS_SELECTOR, "h1").text.strip() == title
+        page = driver.find_element(By.TAG_NAME, "body").text
+        assert all(file_name in page for file_name in files)
     finally:
         close_driver(driver)
