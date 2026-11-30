@@ -13,8 +13,10 @@ from flask import (
 )
 from flask_login import current_user, login_required
 
+from app import db
 from app.features.dataset import dataset_bp
 from app.features.dataset.forms import DataSetForm
+from app.features.dataset.models import GameDataset
 from app.features.dataset.services import (
     DataSetService,
     DOIMappingService,
@@ -92,6 +94,14 @@ def download_dataset(dataset_id):
 
     DSDownloadRecordService().record_download(current_user, dataset_id, cookie)
     return resp
+
+
+@dataset_bp.route("/dataset/game/download/<int:dataset_id>", methods=["GET"])
+def download_game_dataset(dataset_id):
+    # DSDownloadRecord points at data_set, so GameHub downloads are not recorded yet
+    dataset = db.get_or_404(GameDataset, dataset_id)
+    tmp_dir, zip_name = dataset_service.build_download_archive(dataset, f"game_dataset_{dataset.id}")
+    return send_from_directory(tmp_dir, zip_name, as_attachment=True, mimetype="application/zip")
 
 
 @dataset_bp.route("/doi/<path:doi>/", methods=["GET"])
