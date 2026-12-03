@@ -13,20 +13,22 @@ on:
       - "Pytest"
     types:
       - completed
+    branches:
+      - main
 
 jobs:
   deploy:
     # Run deployment only if the tests succeeded AND we're on the main branch
-    if: github.event.workflow_run.conclusion == 'success' && github.ref == 'refs/heads/main'
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-24.04
 
     steps:
-      # Step: Trigger the external deployment webhook
-      - name: Trigger Deployment Webhook
+      - name: Trigger Render Deployment
         env:
-          WEBHOOK_DOMAIN: ${{ secrets.WEBHOOK_DOMAIN }}
-          WEBHOOK_TOKEN: ${{ secrets.WEBHOOK_TOKEN }}
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          curl -X POST \
-            https://${{ secrets.WEBHOOK_DOMAIN }}/webhook/deploy \
-            -H "Authorization: Bearer ${{ secrets.WEBHOOK_TOKEN }}"
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --url-query "ref=$DEPLOY_SHA" \
+            "$RENDER_DEPLOY_HOOK_URL"

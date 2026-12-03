@@ -138,7 +138,8 @@ var currentId = 0;
             // /dataset/upload. The asset registry loads this file everywhere.
             if (!document.getElementById('upload_button')) return;
 
-            test_zenodo_connection();
+            // Only upload pages that sync with Zenodo show the connection warning.
+            if (document.getElementById('test_zenodo_connection_error')) test_zenodo_connection();
 
             document.getElementById('upload_button').addEventListener('click', function () {
 
@@ -205,7 +206,10 @@ var currentId = 0;
 
 
                     if (checked_orcid && checked_name) {
-                        fetch('/dataset/upload', {
+                        // Each dataset type's upload page declares its own endpoint;
+                        // the UVL page keeps the historical one.
+                        const uploadUrl = document.getElementById('upload_button').dataset.uploadUrl || '/dataset/upload';
+                        fetch(uploadUrl, {
                             method: 'POST',
                             body: formUploadData
                         })
