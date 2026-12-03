@@ -1,8 +1,7 @@
 # ----------------------------------------------------------------------------
 # Run Tests Workflow
-# This workflow runs pytest on every push and pull request (targeting main).
-# It sets up a MariaDB service container and configures environment
-# variables for both the service and the test environment.
+# This workflow validates migrations and runs pytest on pushes and pull requests
+# targeting main. Successful runs are used by the deployment workflow.
 # ----------------------------------------------------------------------------
 
 name: Pytest
@@ -27,6 +26,7 @@ jobs:
       MARIADB_HOSTNAME: 127.0.0.1
       MARIADB_PORT: 3306
       FLASK_ENV: testing
+      SPLENT_APP: app
 
     services:
       # MariaDB service container for integration tests
@@ -46,7 +46,6 @@ jobs:
           --health-retries=3
 
     steps:
-      
       # Step 1: Checkout the repository code
       - name: Checkout
         uses: actions/checkout@v5
@@ -64,6 +63,11 @@ jobs:
           pip install -r requirements.txt
           pip install -e ./rosemary
 
-      # Step 4: Run the pytest test suite (ignoring Selenium tests)
+      # Pytest fixtures recreate the tables, so migrations must run first.
+      - name: Validate migrations
+        run: |
+          python -m flask --app app db upgrade
+          python -m flask --app app db check
+
       - name: Run Tests
         run: pytest app/features/ --ignore-glob='*selenium*'
