@@ -1,0 +1,19 @@
+#!/bin/bash
+
+subject=$(head -n 1 "$1") || exit 1
+subject=${subject%$'\r'}
+pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9_-]+\))?!?: [^[:space:]].*$'
+
+if [[ $subject =~ $pattern ]]; then
+    exit 0
+fi
+
+if [[ $subject == 'Merge '* ]] && git rev-parse --verify --quiet MERGE_HEAD >/dev/null; then
+    exit 0
+fi
+
+printf '%s\n' \
+    'ERROR: the commit subject must follow Conventional Commits.' \
+    'Example: feat(upload): validate CSV files (#29)' \
+    'Types: build chore ci docs feat fix perf refactor revert style test' >&2
+exit 1

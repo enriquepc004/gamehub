@@ -1,0 +1,19 @@
+#!/bin/bash
+
+set -o pipefail
+
+# Split the marker so this hook can be staged with the checks enabled.
+marker='NO''-COMMIT'
+
+# Mark added lines with > to distinguish them from file headers and removed lines.
+if ! match=$(git diff --cached --no-color --no-ext-diff --no-textconv \
+    --find-renames --unified=0 --output-indicator-new='>' -- |
+    awk -v marker="$marker" '/^>/ && index($0, marker) { found = 1 } END { if (found) print "yes" }'); then
+    printf '%s\n' 'ERROR: could not check the staged changes.' >&2
+    exit 1
+fi
+
+if [[ -n $match ]]; then
+    printf 'ERROR: staged changes add the %s marker. Remove it and stage the correction.\n' "$marker" >&2
+    exit 1
+fi
