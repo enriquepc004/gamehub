@@ -1,13 +1,20 @@
 from datetime import timezone
 
-from flask import jsonify, redirect, render_template, request, url_for
+from flask import abort, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
+from flask_wtf import FlaskForm
 from splent_framework.utils.form_helpers import form_error
 
 from app.features.auth import auth_bp
 from app.features.auth.forms import LoginForm, SignupForm
 from app.features.auth.services import AuthenticationService
-from app.features.auth.sessions import current_session_id, end_user_session, list_active_sessions, start_user_session
+from app.features.auth.sessions import (
+    current_session_id,
+    end_user_session,
+    list_active_sessions,
+    revoke_user_session,
+    start_user_session,
+)
 from app.features.profile.services import UserProfileService
 
 authentication_service = AuthenticationService()
@@ -71,3 +78,17 @@ def active_sessions():
     )
     response.cache_control.no_store = True
     return response
+
+
+@auth_bp.post("/sessions/<session_id>/revoke")
+@login_required
+def revoke_session(session_id):
+    if not FlaskForm().validate_on_submit():
+        abort(400)
+
+    if session_id == current_session_id():
+        end_user_session()
+    elif not revoke_user_session(current_user.id, session_id):
+        abort(404)
+
+    return "", 204

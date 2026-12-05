@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from bs4 import BeautifulSoup
 from flask_login import encode_cookie
 
 from app import db
@@ -107,3 +108,57 @@ def test_legacy_cookie_requires_signing_in_again(test_app, test_client):
     assert test_client.get_cookie("remember_token") is None
     assert test_client.post("/login", data={"email": EMAIL, "password": PASSWORD}).status_code == 302
     assert test_client.get("/sessions").get_json()[0]["is_current"]
+
+
+def test_revoking_one_session_rejects_both_cookies_and_keeps_other_sessions(test_app, test_client):
+    test_client.preserve_context = False
+    signup(test_client)
+    target_client = test_app.test_client()
+    other_client = test_app.test_client()
+    credentials = {"email": EMAIL, "password": PASSWORD}
+    assert target_client.post("/login", data=credentials).status_code == 302
+    assert other_client.post("/login", data=credentials).status_code == 302
+
+    target_id = next(record["id"] for record in target_client.get("/sessions").get_json() if record["is_current"])
+    session_cookie = target_client.get_cookie(test_app.config["SESSION_COOKIE_NAME"])
+    remember_cookie = target_client.get_cookie("remember_token")
+    assert session_cookie is not None and remember_cookie is not None
+
+    assert test_client.post(f"/sessions/{target_id}/revoke").status_code == 204
+    assert target_client.get("/profile/edit").status_code == 302
+    for cookie in (session_cookie, remember_cookie):
+        browser = test_app.test_client()
+        browser.set_cookie(cookie.key, cookie.value)
+        assert browser.get("/profile/edit").status_code == 302
+
+    assert other_client.get("/profile/edit").status_code == 200
+    active_sessions = test_client.get("/sessions").get_json()
+    assert len(active_sessions) == 2
+    assert target_id not in {record["id"] for record in active_sessions}
+
+
+def test_cannot_revoke_a_session_from_another_account(test_app, test_client):
+    test_client.preserve_context = False
+    signup(test_client)
+    other_user = test_app.test_client()
+    signup(other_user, email="other@example.com")
+    other_id = other_user.get("/sessions").get_json()[0]["id"]
+
+    assert test_client.post(f"/sessions/{other_id}/revoke").status_code == 404
+    assert other_user.get("/profile/edit").status_code == 200
+
+
+def test_revoking_current_session_requires_csrf_token_and_clears_cookies(test_app, test_client, monkeypatch):
+    signup(test_client)
+    session_id = test_client.get("/sessions").get_json()[0]["id"]
+    monkeypatch.setitem(test_app.config, "WTF_CSRF_ENABLED", True)
+    revoke_url = f"/sessions/{session_id}/revoke"
+
+    assert test_client.post(revoke_url).status_code == 400
+    profile = test_client.get("/profile/edit")
+    assert profile.status_code == 200
+    csrf_token = BeautifulSoup(profile.text, "html.parser").select_one("#csrf_token")["value"]
+
+    assert test_client.post(revoke_url, data={"csrf_token": csrf_token}).status_code == 204
+    assert test_client.get_cookie("remember_token") is None
+    assert test_client.get("/sessions").status_code == 302
