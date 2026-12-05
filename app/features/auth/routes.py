@@ -1,10 +1,13 @@
-from flask import redirect, render_template, request, url_for
-from flask_login import current_user, login_user, logout_user
+from datetime import timezone
+
+from flask import jsonify, redirect, render_template, request, url_for
+from flask_login import current_user, login_required
 from splent_framework.utils.form_helpers import form_error
 
 from app.features.auth import auth_bp
 from app.features.auth.forms import LoginForm, SignupForm
 from app.features.auth.services import AuthenticationService
+from app.features.auth.sessions import current_session_id, end_user_session, list_active_sessions, start_user_session
 from app.features.profile.services import UserProfileService
 
 authentication_service = AuthenticationService()
@@ -23,7 +26,7 @@ def show_signup_form():
             return form_error("auth/signup_form.html", form, {"email": [f"{email} in use"]})
 
         user = authentication_service.create_with_profile(**form.data)
-        login_user(user, remember=True)
+        start_user_session(user, remember=True)
         return redirect(url_for("public.index"))
 
     return render_template("auth/signup_form.html", form=form)
@@ -45,5 +48,26 @@ def login():
 
 @auth_bp.route("/logout")
 def logout():
-    logout_user()
+    end_user_session()
     return redirect(url_for("public.index"))
+
+
+@auth_bp.get("/sessions")
+@login_required
+def active_sessions():
+    session_id = current_session_id()
+    response = jsonify(
+        [
+            {
+                "id": record.id,
+                "is_current": record.id == session_id,
+                "user_agent": record.user_agent,
+                "ip_address": record.ip_address,
+                "created_at": record.created_at.replace(tzinfo=timezone.utc).isoformat(),
+                "last_activity_at": record.last_activity_at.replace(tzinfo=timezone.utc).isoformat(),
+            }
+            for record in list_active_sessions(current_user.id)
+        ]
+    )
+    response.cache_control.no_store = True
+    return response
