@@ -1,11 +1,12 @@
 import os
 
-from flask_login import current_user, login_user
+from flask_login import current_user
 from splent_framework.configuration.configuration import uploads_folder_name
 from splent_framework.services.BaseService import BaseService
 
 from app.features.auth.models import User
 from app.features.auth.repositories import UserRepository
+from app.features.auth.sessions import start_user_session
 from app.features.profile.models import UserProfile
 from app.features.profile.repositories import UserProfileRepository
 
@@ -18,8 +19,7 @@ class AuthenticationService(BaseService):
     def login(self, email, password, remember=True):
         user = self.repository.get_by_email(email)
         if user is not None and user.check_password(password):
-            login_user(user, remember=remember)
-            return True
+            return start_user_session(user, remember=remember)
         return False
 
     def is_email_available(self, email: str) -> bool:

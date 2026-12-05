@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 
+from flask import g
 from flask_login import UserMixin
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -30,6 +31,9 @@ class User(db.Model, UserMixin):
     def check_password(self, password):
         return check_password_hash(self.password, password)
 
+    def get_session_login_id(self):
+        return g.user_session_id
+
     def temp_folder(self) -> str:
         from app.features.auth.services import AuthenticationService
 
@@ -47,3 +51,7 @@ class UserSession(db.Model):
     last_activity_at = db.Column(db.DateTime, nullable=False)
     expires_at = db.Column(db.DateTime, nullable=False)
     ended_at = db.Column(db.DateTime, nullable=True)
+
+    @classmethod
+    def active_at(cls, now):
+        return db.and_(cls.ended_at.is_(None), cls.expires_at > now)
