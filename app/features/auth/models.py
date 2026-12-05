@@ -68,8 +68,8 @@ class RecoveryCode(db.Model):
 
     def check_code(self, code):
         return check_password_hash(self.code_hash, code)
-    
-    
+
+
 class UserSession(db.Model):
     __tablename__ = "user_session"
 
