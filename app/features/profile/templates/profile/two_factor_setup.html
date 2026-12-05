@@ -1,0 +1,60 @@
+{% extends "base_template.html" %}
+
+{% block title %}Enable two-factor authentication{% endblock %}
+
+{% block content %}
+
+    <h1 class="h3 mb-3">Enable two-factor authentication</h1>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="row">
+            <div class="col-12 mb-3">
+              <!-- Pick the alert class based on the message category -->
+              <div class="alert alert-{{ category }}" role="alert">
+                <div class="alert-message">
+                  {% if category == 'success' %}
+                    <h4 class="alert-heading"><i class="align-middle" data-feather="check-circle"></i> Success</h4>
+                  {% elif category == 'error' %}
+                    <h4 class="alert-heading"><i class="align-middle" data-feather="x-circle"></i> Error</h4>
+                  {% endif %}
+                  <p style="margin-bottom: 0px">{{ message }}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <div class="row">
+        <div class="col-12 col-lg-6">
+            <div class="card">
+                <div class="card-body">
+                    <p>1. Scan this QR code with an authenticator app (Google Authenticator, Aegis, ...).</p>
+                    <div class="mb-3" style="width: 200px;" data-testid="totp-qr-code">
+                        {{ qr_code_svg | safe }}
+                    </div>
+
+                    <p class="mb-1">Can't scan it? Enter this key manually:</p>
+                    <p><code data-testid="totp-secret">{{ secret }}</code></p>
+
+                    <p>2. Enter the 6-digit code shown in the app to finish.</p>
+                    <form method="POST" action="{{ url_for('profile.two_factor_setup') }}" novalidate>
+                        {{ form.hidden_tag() }}
+                        <div class="form-group">
+                            {{ form.code.label(class="form-label") }}+                            {{ form.code(class="form-control", placeholder="123456", autocomplete="one-time-code",
+                            inputmode="numeric", required=true) }}
+                        </div>
+                        <div class="mt-3">
+                            {{ form.submit(class="btn btn-primary") }}
+                            <a href="{{ url_for('profile.edit_profile') }}" class="btn btn-secondary">Cancel</a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+{% endblock %}

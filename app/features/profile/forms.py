@@ -16,3 +16,14 @@ class UserProfileForm(FlaskForm):
     )
     affiliation = StringField("Affiliation", validators=[Optional(), Length(min=5, max=100)])
     submit = SubmitField("Save profile")
+
+
+class TwoFactorSetupForm(FlaskForm):
+    code = StringField(
+        "Verification code",
+        validators=[
+            DataRequired(),
+            Regexp(r"^\s*\d{6}\s*$", message="Enter the 6-digit code from your authenticator app"),
+        ],
+    )
+    submit = SubmitField("Enable 2FA")
