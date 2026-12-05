@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from flask import current_app, g, request
-from flask_login import login_user, logout_user
+from flask_login import current_user, login_user, logout_user
 from flask_login.config import COOKIE_DURATION
 from sqlalchemy import case, select, update
 
@@ -63,15 +63,21 @@ def load_session_user(session_id: str) -> User | None:
     return user
 
 
+def revoke_user_session(user_id: int, session_id: str) -> bool:
+    now = _utcnow()
+    result = db.session.execute(
+        update(UserSession)
+        .where(UserSession.id == session_id, UserSession.user_id == user_id, UserSession.active_at(now))
+        .values(ended_at=now)
+    )
+    db.session.commit()
+    return bool(result.rowcount)
+
+
 def end_user_session() -> None:
     session_id = g.pop("user_session_id", None)
     if session_id is not None:
-        db.session.execute(
-            update(UserSession)
-            .where(UserSession.id == session_id, UserSession.ended_at.is_(None))
-            .values(ended_at=_utcnow())
-        )
-        db.session.commit()
+        revoke_user_session(current_user.id, session_id)
     logout_user()
 
 
