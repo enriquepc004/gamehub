@@ -94,13 +94,14 @@ def test_closing_another_session_from_profile_updates_the_list(test_app, test_cl
     signup(test_client, email="close-session@example.com")
     other_client = test_app.test_client()
     other_client.preserve_context = False
-    assert other_client.post(
-        "/login",
-        data={"email": "close-session@example.com", "password": "profilepass"},
-    ).status_code == 302
-    other_session = next(
-        record for record in other_client.get("/sessions").get_json() if record["is_current"]
+    assert (
+        other_client.post(
+            "/login",
+            data={"email": "close-session@example.com", "password": "profilepass"},
+        ).status_code
+        == 302
     )
+    other_session = next(record for record in other_client.get("/sessions").get_json() if record["is_current"])
 
     response = test_client.post(f"/profile/sessions/{other_session['id']}/close")
 
@@ -117,10 +118,13 @@ def test_close_all_other_sessions_keeps_current_session(test_app, test_client):
     signup(test_client, email="close-others@example.com")
     other_client = test_app.test_client()
     other_client.preserve_context = False
-    assert other_client.post(
-        "/login",
-        data={"email": "close-others@example.com", "password": "profilepass"},
-    ).status_code == 302
+    assert (
+        other_client.post(
+            "/login",
+            data={"email": "close-others@example.com", "password": "profilepass"},
+        ).status_code
+        == 302
+    )
 
     response = test_client.post("/profile/sessions/close-others")
 

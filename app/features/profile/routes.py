@@ -3,6 +3,7 @@ from flask_login import current_user, login_required
 from flask_wtf import FlaskForm
 from splent_framework.utils.form_helpers import form_error, form_success
 
+from app.features.auth.services import AuthenticationService
 from app.features.auth.sessions import (
     current_session_id,
     end_user_session,
@@ -10,7 +11,6 @@ from app.features.auth.sessions import (
     revoke_other_user_sessions,
     revoke_user_session,
 )
-from app.features.auth.services import AuthenticationService
 from app.features.profile import profile_bp
 from app.features.profile.forms import UserProfileForm
 from app.features.profile.services import UserProfileService
