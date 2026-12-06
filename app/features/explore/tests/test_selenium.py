@@ -256,6 +256,8 @@ def test_filtering_by_dataset_type_keeps_only_that_type():
             assert card.find_elements(By.CSS_SELECTOR, 'a[href^="/dataset/game/download/"]')
 
         dataset_type.select_by_value("uvl")
+        # Both types have four seeded datasets, so the counter can match while the old cards are still visible.
+        WebDriverWait(driver, 20).until(EC.staleness_of(cards[0]))
         cards = wait_for_results(driver, len(SEEDED_UVL_TITLES))
         assert card_titles(cards) == SEEDED_UVL_TITLES
     finally:

@@ -38,10 +38,23 @@ def test_signup_then_login_round_trip(test_client):
     assert login.status_code in (302, 303)
 
 
-def test_login_with_invalid_credentials_keeps_form(test_client):
-    response = test_client.post(
-        "/login",
-        data={"email": "nobody@example.com", "password": "wrong"},
-        follow_redirects=False,
+def test_invalid_credentials_are_only_shown_on_login(test_client):
+    email = "carol@example.com"
+    test_client.post(
+        "/signup/",
+        data={"email": email, "password": "carolpass", "name": "Carol", "surname": "Smith"},
     )
-    assert response.status_code == 200
+    test_client.get("/logout")
+
+    for _ in range(2):
+        response = test_client.post("/login", data={"email": email, "password": "wrong"})
+        assert response.status_code == 200
+        assert response.data.count(b"Invalid credentials") == 1
+
+    assert b"Invalid credentials" not in test_client.get("/login").data
+    login = test_client.post("/login", data={"email": email, "password": "carolpass"})
+    assert login.status_code in (302, 303)
+
+    change_password = test_client.get("/profile/change-password")
+    assert change_password.status_code == 200
+    assert b"Invalid credentials" not in change_password.data
