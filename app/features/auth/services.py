@@ -6,7 +6,7 @@ from splent_framework.services.BaseService import BaseService
 
 from app.features.auth.models import User
 from app.features.auth.repositories import UserRepository
-from app.features.auth.sessions import start_user_session
+from app.features.auth.sessions import current_session_id, revoke_other_user_sessions, start_user_session
 from app.features.profile.models import UserProfile
 from app.features.profile.repositories import UserProfileRepository
 
@@ -27,8 +27,12 @@ class AuthenticationService(BaseService):
         if user is None or not user.check_password(current_password):
             return False
 
+        session_id = current_session_id()
+        if session_id is None:
+            raise RuntimeError("Authenticated password changes require an active server-side session.")
+
         user.set_password(new_password)
-        self.repository.session.commit()
+        revoke_other_user_sessions(user.id, session_id)
         return True
 
     def is_email_available(self, email: str) -> bool:

@@ -199,9 +199,22 @@ def test_change_password_page_renders_form_fields(test_client):
     assert 'name="confirm_password"' in body
 
 
-def test_successful_password_change_updates_credentials_and_keeps_current_login(test_app, test_client):
+def test_successful_password_change_revokes_other_sessions_and_keeps_current_login(test_app, test_client):
     test_client.preserve_context = False
     signup(test_client, email="changepassword@example.com")
+    other_client = test_app.test_client()
+    other_client.preserve_context = False
+    assert (
+        other_client.post(
+            "/login",
+            data={"email": "changepassword@example.com", "password": "profilepass"},
+        ).status_code
+        == 302
+    )
+    other_session_id = next(record["id"] for record in other_client.get("/sessions").get_json() if record["is_current"])
+    session_cookie = other_client.get_cookie(test_app.config["SESSION_COOKIE_NAME"])
+    remember_cookie = other_client.get_cookie("remember_token")
+    assert session_cookie is not None and remember_cookie is not None
 
     response = test_client.post(
         "/profile/change-password",
@@ -215,6 +228,15 @@ def test_successful_password_change_updates_credentials_and_keeps_current_login(
     assert response.status_code in (302, 303)
     assert "/profile/change-password" in response.headers["Location"]
     assert test_client.get("/profile/edit").status_code == 200
+    remaining_sessions = test_client.get("/sessions").get_json()
+    assert len(remaining_sessions) == 1
+    assert remaining_sessions[0]["is_current"]
+
+    assert other_client.get("/profile/edit").status_code == 302
+    for cookie in (session_cookie, remember_cookie):
+        browser = test_app.test_client()
+        browser.set_cookie(cookie.key, cookie.value)
+        assert browser.get("/profile/edit").status_code == 302
 
     old_password_client = test_app.test_client()
     assert (
@@ -232,11 +254,21 @@ def test_successful_password_change_updates_credentials_and_keeps_current_login(
         ).status_code
         == 302
     )
+    assert other_session_id not in {record["id"] for record in remaining_sessions}
 
 
 def test_failed_password_change_does_not_update_password_or_sign_out(test_app, test_client):
     test_client.preserve_context = False
     signup(test_client, email="failedpasswordchange@example.com")
+    other_client = test_app.test_client()
+    other_client.preserve_context = False
+    assert (
+        other_client.post(
+            "/login",
+            data={"email": "failedpasswordchange@example.com", "password": "profilepass"},
+        ).status_code
+        == 302
+    )
 
     response = test_client.post(
         "/profile/change-password",
@@ -250,6 +282,8 @@ def test_failed_password_change_does_not_update_password_or_sign_out(test_app, t
     assert response.status_code == 200
     assert "Current password is incorrect." in response.get_data(as_text=True)
     assert test_client.get("/profile/edit").status_code == 200
+    assert other_client.get("/profile/edit").status_code == 200
+    assert len(test_client.get("/sessions").get_json()) == 2
     old_password_client = test_app.test_client()
     assert (
         old_password_client.post(
