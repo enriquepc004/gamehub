@@ -44,7 +44,8 @@
                     <form method="POST" action="{{ url_for('profile.two_factor_setup') }}" novalidate>
                         {{ form.hidden_tag() }}
                         <div class="form-group">
-                            {{ form.code.label(class="form-label") }}+                            {{ form.code(class="form-control", placeholder="123456", autocomplete="one-time-code",
+                            {{ form.code.label(class="form-label") }}
+                            {{ form.code(class="form-control", placeholder="123456", autocomplete="one-time-code",
                             inputmode="numeric", required=true) }}
                         </div>
                         <div class="mt-3">

@@ -40,3 +40,14 @@ class TwoFactorService:
         user.two_factor_enabled = True
         db.session.commit()
         return True
+
+    def disable(self, user, code: str) -> bool:
+        """Turn 2FA off. Requires a current valid code; removes the secret and the recovery codes."""
+        if not user.two_factor_enabled or not self.verify_code(user, code):
+            return False
+
+        user.two_factor_enabled = False
+        user.totp_secret = None
+        user.recovery_codes.clear()
+        db.session.commit()
+        return True

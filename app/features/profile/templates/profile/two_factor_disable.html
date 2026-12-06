@@ -1,0 +1,55 @@
+{% extends "base_template.html" %}
+
+{% block title %}Disable two-factor authentication{% endblock %}
+
+{% block content %}
+
+    <h1 class="h3 mb-3">Disable two-factor authentication</h1>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="row">
+            <div class="col-12 mb-3">
+              <!-- Pick the alert class based on the message category -->
+              <div class="alert alert-{{ category }}" role="alert">
+                <div class="alert-message">
+                  {% if category == 'success' %}
+                    <h4 class="alert-heading"><i class="align-middle" data-feather="check-circle"></i> Success</h4>
+                  {% elif category == 'error' %}
+                    <h4 class="alert-heading"><i class="align-middle" data-feather="x-circle"></i> Error</h4>
+                  {% endif %}
+                  <p style="margin-bottom: 0px">{{ message }}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <div class="row">
+        <div class="col-12 col-lg-6">
+            <div class="card">
+                <div class="card-body">
+                    <p>To turn off two-factor authentication, enter the current 6-digit code from your authenticator app.</p>
+                    <p class="text-muted">Your authenticator key and your recovery codes will be deleted. You can enable 2FA again later with a new key.</p>
+
+                    <form method="POST" action="{{ url_for('profile.two_factor_disable') }}" novalidate>
+                        {{ form.hidden_tag() }}
+                        <div class="form-group">
+                            {{ form.code.label(class="form-label") }}
+                            {{ form.code(class="form-control", placeholder="123456", autocomplete="one-time-code",
+                            inputmode="numeric", required=true) }}
+                        </div>
+                        <div class="mt-3">
+                            <button type="submit" id="submit" class="btn btn-danger">Disable 2FA</button>
+                            <a href="{{ url_for('profile.edit_profile') }}" class="btn btn-secondary">Cancel</a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+{% endblock %}
