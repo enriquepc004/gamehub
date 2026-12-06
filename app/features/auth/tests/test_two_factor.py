@@ -77,3 +77,43 @@ def test_start_setup_refuses_when_already_enabled(test_app):
         service.confirm_setup(user, pyotp.TOTP(secret).now())
         with pytest.raises(ValueError):
             service.start_setup(user)
+
+
+def enabled_user(email):
+    user = make_user(email)
+    service = TwoFactorService()
+    service.start_setup(user)
+    service.confirm_setup(user, pyotp.TOTP(user.totp_secret).now())
+    return user
+
+
+def test_disable_with_valid_code_removes_secret_and_recovery_codes(test_app):
+    from app.features.auth.models import RecoveryCode
+
+    with test_app.app_context():
+        user = enabled_user("disable-ok@example.com")
+        user.recovery_codes.append(RecoveryCode(code="ABCD-1234"))
+        code = pyotp.TOTP(user.totp_secret).now()
+
+        assert TwoFactorService().disable(user, code) is True
+        assert user.two_factor_enabled is False
+        assert user.totp_secret is None
+        assert RecoveryCode.query.filter_by(user_id=user.id).count() == 0
+
+
+def test_disable_with_invalid_code_keeps_2fa_enabled(test_app):
+    with test_app.app_context():
+        user = enabled_user("disable-bad@example.com")
+        secret = user.totp_secret
+
+        assert TwoFactorService().disable(user, wrong_code(secret)) is False
+        assert user.two_factor_enabled is True
+        assert user.totp_secret == secret
+
+
+def test_disable_does_nothing_when_2fa_is_not_enabled(test_app):
+    with test_app.app_context():
+        user = make_user("disable-off@example.com")
+
+        assert TwoFactorService().disable(user, "123456") is False
+        assert user.two_factor_enabled is False
