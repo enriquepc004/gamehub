@@ -47,6 +47,13 @@ def test_edit_requires_login(test_client):
     assert "/login" in response.headers["Location"]
 
 
+def test_change_password_requires_login(test_client):
+    response = test_client.get("/profile/change-password", follow_redirects=False)
+
+    assert response.status_code in (302, 303)
+    assert "/login" in response.headers["Location"]
+
+
 def test_active_sessions_page_requires_login(test_client):
     response = test_client.get("/profile/sessions", follow_redirects=False)
 
@@ -178,6 +185,96 @@ def test_edit_page_renders_form_fields(test_client):
     assert 'name="name"' in body
     assert 'name="surname"' in body
     assert 'name="orcid"' in body
+
+
+def test_change_password_page_renders_form_fields(test_client):
+    signup(test_client, email="changepassword-page@example.com")
+
+    response = test_client.get("/profile/change-password")
+
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert 'name="current_password"' in body
+    assert 'name="new_password"' in body
+    assert 'name="confirm_password"' in body
+
+
+def test_successful_password_change_updates_credentials_and_keeps_current_login(test_app, test_client):
+    test_client.preserve_context = False
+    signup(test_client, email="changepassword@example.com")
+
+    response = test_client.post(
+        "/profile/change-password",
+        data={
+            "current_password": "profilepass",
+            "new_password": "new-profilepass",
+            "confirm_password": "new-profilepass",
+        },
+    )
+
+    assert response.status_code in (302, 303)
+    assert "/profile/change-password" in response.headers["Location"]
+    assert test_client.get("/profile/edit").status_code == 200
+
+    old_password_client = test_app.test_client()
+    assert (
+        old_password_client.post(
+            "/login",
+            data={"email": "changepassword@example.com", "password": "profilepass"},
+        ).status_code
+        == 200
+    )
+    new_password_client = test_app.test_client()
+    assert (
+        new_password_client.post(
+            "/login",
+            data={"email": "changepassword@example.com", "password": "new-profilepass"},
+        ).status_code
+        == 302
+    )
+
+
+def test_failed_password_change_does_not_update_password_or_sign_out(test_app, test_client):
+    test_client.preserve_context = False
+    signup(test_client, email="failedpasswordchange@example.com")
+
+    response = test_client.post(
+        "/profile/change-password",
+        data={
+            "current_password": "incorrect",
+            "new_password": "new-profilepass",
+            "confirm_password": "new-profilepass",
+        },
+    )
+
+    assert response.status_code == 200
+    assert "Current password is incorrect." in response.get_data(as_text=True)
+    assert test_client.get("/profile/edit").status_code == 200
+    old_password_client = test_app.test_client()
+    assert (
+        old_password_client.post(
+            "/login",
+            data={"email": "failedpasswordchange@example.com", "password": "profilepass"},
+        ).status_code
+        == 302
+    )
+
+
+def test_password_change_rejects_mismatched_confirmation(test_client):
+    signup(test_client, email="mismatchedpassword@example.com")
+
+    response = test_client.post(
+        "/profile/change-password",
+        data={
+            "current_password": "profilepass",
+            "new_password": "new-profilepass",
+            "confirm_password": "different-password",
+        },
+    )
+
+    assert response.status_code == 200
+    assert "New passwords must match." in response.get_data(as_text=True)
+    assert test_client.get("/profile/edit").status_code == 200
 
 
 def test_edit_form_is_prefilled_with_stored_profile(test_app, test_client):

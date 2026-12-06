@@ -22,6 +22,15 @@ class AuthenticationService(BaseService):
             return start_user_session(user, remember=remember)
         return False
 
+    def change_password(self, current_password: str, new_password: str) -> bool:
+        user = self.get_authenticated_user()
+        if user is None or not user.check_password(current_password):
+            return False
+
+        user.set_password(new_password)
+        self.repository.session.commit()
+        return True
+
     def is_email_available(self, email: str) -> bool:
         return self.repository.get_by_email(email) is None
 

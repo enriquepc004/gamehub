@@ -3,6 +3,7 @@ from flask_login import current_user, login_required
 from flask_wtf import FlaskForm
 from splent_framework.utils.form_helpers import form_error, form_success
 
+from app.features.auth.forms import ChangePasswordForm
 from app.features.auth.services import AuthenticationService
 from app.features.auth.sessions import (
     current_session_id,
@@ -36,6 +37,24 @@ def edit_profile():
         return form_success("profile.edit_profile", "Profile updated successfully")
 
     return render_template("profile/edit.html", form=form)
+
+
+@profile_bp.route("/profile/change-password", methods=["GET", "POST"])
+@login_required
+def change_password():
+    form = ChangePasswordForm()
+    if request.method == "POST":
+        if not form.validate_on_submit():
+            return form_error("profile/change_password.html", form, form.errors)
+        if not authentication_service.change_password(form.current_password.data, form.new_password.data):
+            return form_error(
+                "profile/change_password.html",
+                form,
+                {"current_password": ["Current password is incorrect."]},
+            )
+        return form_success("profile.change_password", "Password changed successfully")
+
+    return render_template("profile/change_password.html", form=form)
 
 
 @profile_bp.route("/profile/summary")
