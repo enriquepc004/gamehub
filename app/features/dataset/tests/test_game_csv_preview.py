@@ -32,8 +32,9 @@ def game_csvs(test_client, monkeypatch, tmp_path):
 
     folder.mkdir(parents=True)
     (folder / "a.csv").write_text(
-        "name,release_date,price,developers,genres,metacritic_score,positive_reviews,negative_reviews\n"
-        '<Indie>,2025-01-01,0,"Studio A, Studio B","Action, Indie",0,15,0\n',
+        "app_id, name ,release_date,price,windows,mac,linux,developers,genres,"
+        "metacritic_score,positive_reviews,negative_reviews\n"
+        '1,<Indie>,2025-01-01,0,true,false,true,"Studio A, Studio B","Action, Indie",0,15,0\n',
         encoding="utf-8-sig",
     )
     with (folder / "b.csv").open("w", encoding="utf-8") as csv_file:

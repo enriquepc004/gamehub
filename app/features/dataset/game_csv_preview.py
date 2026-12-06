@@ -26,6 +26,8 @@ def read_game_csv_preview(dataset, file):
 
     with open(path, encoding="utf-8-sig", newline="") as source:
         reader = csv.DictReader(source, strict=True)
+        if reader.fieldnames:
+            reader.fieldnames = [column.strip() for column in reader.fieldnames]
         rows = [[row.get(column) or "—" for column, _ in PREVIEW_COLUMNS] for row in islice(reader, PREVIEW_LIMIT + 1)]
 
     return rows[:PREVIEW_LIMIT], len(rows) > PREVIEW_LIMIT
