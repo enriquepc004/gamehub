@@ -1,8 +1,16 @@
-from flask import flash, redirect, render_template, request, url_for
+from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
+from flask_wtf import FlaskForm
 from splent_framework.utils.form_helpers import form_error, form_success
 
 from app.features.auth.services import AuthenticationService
+from app.features.auth.sessions import (
+    current_session_id,
+    end_user_session,
+    list_active_sessions,
+    revoke_other_user_sessions,
+    revoke_user_session,
+)
 from app.features.auth.two_factor import TwoFactorService
 from app.features.profile import profile_bp
 from app.features.profile.forms import TwoFactorSetupForm, UserProfileForm
@@ -67,3 +75,44 @@ def two_factor_setup():
         return form_success("profile.edit_profile", "Two-factor authentication enabled")
 
     return render_template("profile/two_factor_setup.html", form=form, **context)
+
+
+@profile_bp.route("/profile/sessions")
+@login_required
+def active_sessions():
+    return render_template(
+        "profile/sessions.html",
+        sessions=list_active_sessions(current_user.id),
+        current_session_id=current_session_id(),
+        form=FlaskForm(),
+    )
+
+
+@profile_bp.post("/profile/sessions/<session_id>/close")
+@login_required
+def close_session(session_id):
+    if not FlaskForm().validate_on_submit():
+        abort(400)
+
+    is_current = session_id == current_session_id()
+    if is_current:
+        end_user_session()
+    elif not revoke_user_session(current_user.id, session_id):
+        abort(404)
+
+    destination = "public.index" if is_current else "profile.active_sessions"
+    return redirect(url_for(destination))
+
+
+@profile_bp.post("/profile/sessions/close-others")
+@login_required
+def close_other_sessions():
+    if not FlaskForm().validate_on_submit():
+        abort(400)
+
+    session_id = current_session_id()
+    if session_id is None:
+        abort(403)
+
+    revoke_other_user_sessions(current_user.id, session_id)
+    return redirect(url_for("profile.active_sessions"))

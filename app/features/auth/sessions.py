@@ -74,6 +74,21 @@ def revoke_user_session(user_id: int, session_id: str) -> bool:
     return bool(result.rowcount)
 
 
+def revoke_other_user_sessions(user_id: int, current_session_id: str) -> int:
+    now = _utcnow()
+    result = db.session.execute(
+        update(UserSession)
+        .where(
+            UserSession.user_id == user_id,
+            UserSession.active_at(now),
+            UserSession.id != current_session_id,
+        )
+        .values(ended_at=now)
+    )
+    db.session.commit()
+    return result.rowcount
+
+
 def end_user_session() -> None:
     session_id = g.pop("user_session_id", None)
     if session_id is not None:
