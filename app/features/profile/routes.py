@@ -77,6 +77,25 @@ def two_factor_setup():
     return render_template("profile/two_factor_setup.html", form=form, **context)
 
 
+@profile_bp.route("/profile/2fa/disable", methods=["GET", "POST"])
+@login_required
+def two_factor_disable():
+    if not current_user.two_factor_enabled:
+        flash("Two-factor authentication is not enabled", "info")
+        return redirect(url_for("profile.edit_profile"))
+
+    # Same single "code" field as the setup form; the template renders its own button.
+    form = TwoFactorSetupForm()
+    if request.method == "POST":
+        if not form.validate():
+            return form_error("profile/two_factor_disable.html", form, form.errors)
+        if not two_factor_service.disable(current_user, form.code.data):
+            return form_error("profile/two_factor_disable.html", form, {"code": ["Invalid verification code"]})
+        return form_success("profile.edit_profile", "Two-factor authentication disabled")
+
+    return render_template("profile/two_factor_disable.html", form=form)
+
+
 @profile_bp.route("/profile/sessions")
 @login_required
 def active_sessions():
