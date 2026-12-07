@@ -160,3 +160,53 @@ def test_service_login_refuses_users_with_2fa(test_app):
     with test_app.test_request_context():
         assert AuthenticationService().authenticate("service@example.com", PASSWORD) is not None
         assert AuthenticationService().login("service@example.com", PASSWORD) is False
+
+
+# ----- Recovery codes at login (#26) -----
+
+
+def recovery_codes_for(test_app, email):
+    from app.features.auth.two_factor import TwoFactorService
+
+    with test_app.app_context():
+        return TwoFactorService().generate_recovery_codes(User.query.filter_by(email=email).one())
+
+
+def test_recovery_code_logs_in_and_creates_session(test_app, test_client):
+    user_id = create_user(test_app, "rc-login@example.com")
+    code = recovery_codes_for(test_app, "rc-login@example.com")[0]
+    login(test_client, "rc-login@example.com")
+
+    response = test_client.post("/login/2fa", data={"code": code})
+
+    assert response.status_code == 302
+    assert "/login" not in response.headers["Location"]
+    assert active_sessions(test_app, user_id) == 1
+
+
+def test_used_recovery_code_cannot_be_used_again(test_app, test_client):
+    user_id = create_user(test_app, "rc-reuse@example.com")
+    code = recovery_codes_for(test_app, "rc-reuse@example.com")[0]
+    login(test_client, "rc-reuse@example.com")
+    test_client.post("/login/2fa", data={"code": code})
+    test_client.get("/logout")
+
+    login(test_client, "rc-reuse@example.com")
+    response = test_client.post("/login/2fa", data={"code": code})
+
+    assert response.status_code == 200
+    assert "Invalid verification code" in response.get_data(as_text=True)
+    assert active_sessions(test_app, user_id) == 0
+
+
+def test_wrong_recovery_code_counts_as_a_failed_attempt(test_app, test_client):
+    create_user(test_app, "rc-wrong@example.com")
+    codes = recovery_codes_for(test_app, "rc-wrong@example.com")
+    unknown = next(c for c in ("AAAA-AAAA", "BBBB-BBBB", "CCCC-CCCC") if c not in codes)
+    login(test_client, "rc-wrong@example.com")
+
+    for _ in range(pending_login.MAX_ATTEMPTS - 1):
+        assert test_client.post("/login/2fa", data={"code": unknown}).status_code == 200
+    response = test_client.post("/login/2fa", data={"code": unknown})
+
+    assert response.headers["Location"].endswith("/login?notice=2fa-attempts")
