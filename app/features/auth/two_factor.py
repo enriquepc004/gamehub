@@ -1,12 +1,32 @@
-"""Two-factor authentication (TOTP) logic (#24)."""
+"""Two-factor authentication (TOTP) logic (#24) and recovery codes (#26)."""
+
+import re
+import secrets
+from datetime import datetime, timezone
 
 import pyotp
 import qrcode
 import qrcode.image.svg
 
 from app import db
+from app.features.auth.models import RecoveryCode
 
 ISSUER_NAME = "GameHub"
+
+RECOVERY_CODE_COUNT = 10
+# No 0/O or 1/I/L, so codes are easy to copy by hand.
+RECOVERY_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+RECOVERY_CODE_PATTERN = re.compile(r"^[A-Z0-9]{4}-?[A-Z0-9]{4}$")
+
+
+def normalize_recovery_code(code: str) -> str:
+    """Accept lower case, spaces and a missing dash: ' abcd efgh ' -> 'ABCD-EFGH'."""
+    compact = re.sub(r"[\s-]", "", (code or "")).upper()
+    return f"{compact[:4]}-{compact[4:]}" if len(compact) == 8 else compact
+
+
+def looks_like_recovery_code(code: str) -> bool:
+    return bool(RECOVERY_CODE_PATTERN.match(normalize_recovery_code(code)))
 
 
 class TwoFactorService:
@@ -51,3 +71,43 @@ class TwoFactorService:
         user.recovery_codes.clear()
         db.session.commit()
         return True
+
+    # ----- Recovery codes (#26) -----
+
+    def generate_recovery_codes(self, user) -> list[str]:
+        """Replace the user's recovery codes. Returns the new codes in plain text: they are shown once."""
+        codes = []
+        while len(codes) < RECOVERY_CODE_COUNT:
+            raw = "".join(secrets.choice(RECOVERY_CODE_ALPHABET) for _ in range(8))
+            code = f"{raw[:4]}-{raw[4:]}"
+            if code not in codes:
+                codes.append(code)
+
+        user.recovery_codes.clear()
+        for code in codes:
+            user.recovery_codes.append(RecoveryCode(code=code))
+        db.session.commit()
+        return codes
+
+    def regenerate_recovery_codes(self, user, code: str) -> list[str] | None:
+        """New codes, only with a current valid TOTP code. The old ones stop working."""
+        if not user.two_factor_enabled or not self.verify_code(user, code):
+            return None
+        return self.generate_recovery_codes(user)
+
+    def use_recovery_code(self, user, code: str) -> bool:
+        """Accept an unused recovery code once and mark it as used."""
+        if not user.two_factor_enabled or not looks_like_recovery_code(code):
+            return False
+
+        normalized = normalize_recovery_code(code)
+        for recovery_code in user.recovery_codes:
+            if not recovery_code.used and recovery_code.check_code(normalized):
+                recovery_code.used = True
+                recovery_code.used_at = datetime.now(timezone.utc)
+                db.session.commit()
+                return True
+        return False
+
+    def remaining_recovery_codes(self, user) -> int:
+        return sum(1 for recovery_code in user.recovery_codes if not recovery_code.used)

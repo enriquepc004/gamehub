@@ -56,7 +56,8 @@ def test_valid_code_enables_2fa(test_app, test_client):
     response = test_client.post(SETUP_URL, data={"code": pyotp.TOTP(secret).now()}, follow_redirects=False)
 
     assert response.status_code in (302, 303)
-    assert "/profile/edit" in response.headers["Location"]
+    # After enabling, the user is shown the recovery codes once (#26).
+    assert response.headers["Location"].endswith("/profile/2fa/recovery-codes")
     assert get_user(test_app, "ok@example.com").two_factor_enabled is True
 
 

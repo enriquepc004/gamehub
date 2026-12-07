@@ -33,7 +33,10 @@ class TwoFactorLoginForm(FlaskForm):
         "Verification code",
         validators=[
             DataRequired(),
-            Regexp(r"^\s*\d{6}\s*$", message="Enter the 6-digit code from your authenticator app"),
+            Regexp(
+                r"^\s*(\d{6}|[A-Za-z0-9]{4}[\s-]?[A-Za-z0-9]{4})\s*$",
+                message="Enter the 6-digit code from your authenticator app or a recovery code",
+            ),
         ],
     )
     submit = SubmitField("Verify")
