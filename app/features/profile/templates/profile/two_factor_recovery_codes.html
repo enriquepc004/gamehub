@@ -1,0 +1,50 @@
+{% extends "base_template.html" %}
+
+{% block title %}Your recovery codes{% endblock %}
+
+{% block content %}
+
+    <h1 class="h3 mb-3">Your recovery codes</h1>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="row">
+            <div class="col-12 mb-3">
+              <!-- Pick the alert class based on the message category -->
+              <div class="alert alert-{{ category }}" role="alert">
+                <div class="alert-message">
+                  {% if category == 'success' %}
+                    <h4 class="alert-heading"><i class="align-middle" data-feather="check-circle"></i> Success</h4>
+                  {% elif category == 'error' %}
+                    <h4 class="alert-heading"><i class="align-middle" data-feather="x-circle"></i> Error</h4>
+                  {% endif %}
+                  <p style="margin-bottom: 0px">{{ message }}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <div class="row">
+        <div class="col-12 col-lg-6">
+            <div class="card">
+                <div class="card-body">
+                    <p><strong>Save these codes somewhere safe now. They will not be shown again.</strong></p>
+                    <p class="text-muted">If you lose your phone, you can log in with one of these codes instead of the 6-digit code. Each code works only once.</p>
+
+                    <ul class="list-unstyled row" id="recovery-codes">
+                        {% for code in codes %}
+                        <li class="col-6 mb-2"><code class="fs-5">{{ code }}</code></li>
+                        {% endfor %}
+                    </ul>
+
+                    <a href="{{ url_for('profile.edit_profile') }}" class="btn btn-primary">I have saved them</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+{% endblock %}

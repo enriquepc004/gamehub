@@ -1,4 +1,4 @@
-from flask import abort, flash, redirect, render_template, request, url_for
+from flask import abort, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required
 from flask_wtf import FlaskForm
 from splent_framework.utils.form_helpers import form_error, form_success
@@ -91,7 +91,9 @@ def two_factor_setup():
             return form_error("profile/two_factor_setup.html", form, form.errors, **context)
         if not two_factor_service.confirm_setup(current_user, form.code.data):
             return form_error("profile/two_factor_setup.html", form, {"code": ["Invalid verification code"]}, **context)
-        return form_success("profile.edit_profile", "Two-factor authentication enabled")
+        _show_recovery_codes_once(two_factor_service.generate_recovery_codes(current_user))
+        flash("Two-factor authentication enabled", "success")
+        return redirect(url_for("profile.two_factor_recovery_codes"))
 
     return render_template("profile/two_factor_setup.html", form=form, **context)
 
@@ -113,6 +115,48 @@ def two_factor_disable():
         return form_success("profile.edit_profile", "Two-factor authentication disabled")
 
     return render_template("profile/two_factor_disable.html", form=form)
+
+
+# ----- Recovery codes (#26) -----
+
+NEW_RECOVERY_CODES_KEY = "new_recovery_codes"
+
+
+def _show_recovery_codes_once(codes):
+    """Keep the plain codes only until the next page shows them."""
+    session[NEW_RECOVERY_CODES_KEY] = codes
+
+
+@profile_bp.route("/profile/2fa/recovery-codes", methods=["GET"])
+@login_required
+def two_factor_recovery_codes():
+    codes = session.pop(NEW_RECOVERY_CODES_KEY, None)
+    if not codes:
+        flash("Recovery codes are only shown once. Generate new ones if you lost them.", "info")
+        return redirect(url_for("profile.edit_profile"))
+    return render_template("profile/two_factor_recovery_codes.html", codes=codes)
+
+
+@profile_bp.route("/profile/2fa/recovery-codes/regenerate", methods=["GET", "POST"])
+@login_required
+def two_factor_regenerate_recovery_codes():
+    if not current_user.two_factor_enabled:
+        flash("Two-factor authentication is not enabled", "info")
+        return redirect(url_for("profile.edit_profile"))
+
+    # Same single "code" field as the setup form; the template renders its own button.
+    form = TwoFactorSetupForm()
+    template = "profile/two_factor_regenerate_recovery_codes.html"
+    if request.method == "POST":
+        if not form.validate():
+            return form_error(template, form, form.errors)
+        codes = two_factor_service.regenerate_recovery_codes(current_user, form.code.data)
+        if codes is None:
+            return form_error(template, form, {"code": ["Invalid verification code"]})
+        _show_recovery_codes_once(codes)
+        return redirect(url_for("profile.two_factor_recovery_codes"))
+
+    return render_template(template, form=form)
 
 
 @profile_bp.route("/profile/sessions")
