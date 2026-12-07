@@ -22,6 +22,7 @@
 | 1.5.1 | 22/11/2026 | Enrique Purcell | Corrección de los workflows que se van a usar. |
 | 1.5.2 | 27/11/2026 | Enrique Purcell | Nuevo subapartado sobre la gestión y clasificación de los issues (lección aprendida en el seguimiento). |
 | 2.0.0 | 02/12/2026 | Irene Rufián | Decisiones de la reunión 3 tras la baja de dos integrantes: nueva composición del equipo, redefinición de roles, reparto de work items, revisión del flujo de trabajo, ajuste de CI/CD, nuevos apartados sobre fakenodo y entorno de desarrollo, y corrección de erratas. |
+| 2.1.0 | 06/12/2026 | Irene Rufián | Decisiones de la reunión 04 y normas aprendidas durante el desarrollo. Corregida la tabla de work items y la referencia a la rotación de revisores. |
 
 ---
 
@@ -128,7 +129,7 @@ Además, cada integrante anota en el diario del equipo las decisiones que toma.
 | WI fakenodo | Obligatorio | Javier Muriel | 
 | #200 Two-factor authentication (2FA) | H | Irene Rufián | 
 | #202 Active session management | H | Enrique Purcell | 
-| #213 Embeddable badge (depende de #214) | M | Enrique Purcell | 
+| #213 Embeddable badge | M | Enrique Purcell | 
 
 **Coordinación entre #200 y #202.** Los dos work items modifican el inicio de sesión y la cookie de "remember me". Antes de empezar, los responsables acuerdan en qué punto se crea la sesión en el servidor, que será después del segundo factor, y en qué orden se integran en trunk. El acuerdo se anota en ambos Issues.
 
@@ -171,6 +172,8 @@ El equipo usa el modelo **EGCFlow**. Tiene dos ramas permanentes, `trunk` y `mai
 - **Ramas de tarea:** cada una contiene una funcionalidad, una corrección, una mejora de documentación o una refactorización concreta. Se crean desde `trunk` y se integran en `trunk` cuando la tarea está terminada, probada y revisada.
 
 No se crean ramas por persona. Cada rama corresponde a una tarea, incidencia o funcionalidad concreta, para que sea fácil saber qué contiene y relacionarla con su Issue.
+
+Cuando un work item se divide en sub-issues, se crea una rama por cada sub-issue. El issue padre no tiene rama propia y se cierra cuando todas sus sub-issues están cerradas.
 
 ### 5.1. Nomenclatura de ramas
 
@@ -281,6 +284,23 @@ El equipo organiza y sigue el trabajo con GitHub Issues y GitHub Projects. Cada 
 
 ---
 
+### 5.7. Migraciones de base de datos
+ 
+Las migraciones se numeran de forma correlativa (`001`, `002`, `003`…). En cada archivo, `revision` es su número y `down_revision` el de la migración anterior.
+ 
+- Si dos ramas crean a la vez una migración con el mismo número, la rama que se integra primero en `trunk` conserva el número. La otra, al traer los cambios de `trunk`, renombra su archivo con `git mv`, actualiza `revision` y `down_revision` y pide otra revisión.
+- Antes de pedir la revisión, y el revisor antes de aprobar, se comprueba en local:
+```bash
+flask db upgrade
+flask db check            # debe indicar "No new upgrade operations detected."
+flask db downgrade <anterior>
+flask db upgrade
+```
+- Al revisar ramas con migraciones distintas, se deshace la migración de una rama (`flask db downgrade <anterior>`) antes de cambiar a la otra, para que la base de datos local no quede en un estado mezclado.
+ 
+---
+ 
+
 ## 6. CI/CD
 
 El equipo usa GitHub Actions y parte de los cinco workflows del repositorio original: tres de integración continua (CI) y dos de despliegue continuo (CD).
@@ -376,6 +396,7 @@ También se comprometen a respetar y cumplir lo establecido en esta acta durante
 
 - **Fecha de aprobación de la versión 1:** 09/11/2026 (firmada por los cinco integrantes iniciales).
 - **Fecha de aprobación de la versión 2.0:** 02/12/2026
+- **Fecha de aprobación de la versión 2.1.0:** 06/12/2026 (reunión 04)
 
 | Integrante | Firma |
 |---|---|
