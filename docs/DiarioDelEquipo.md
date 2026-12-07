@@ -16,6 +16,7 @@
 | 1.2.0 | 08/11/2026 | Javier Muriel | Añadida la decisión D-03. |
 | 1.3.0 | 02/12/2026 | Irene Rufián | Añadida la reunión 03 y sus decisiones. |
 | 2.0.0 | 03/12/2026 | Irene Rufián | Conversión del documento a Markdown (D-13). Unificados los dos registros de incidencias en uno. Actualizada la vigencia de D-05 y D-06. Corregidas erratas. |
+| 2.1.0 | 06/12/2026 | Irene Rufián | Añadida la reunión 04. Añadidas las decisiones D-14 a D-17 y la incidencia I-03. |
 
 ---
 
@@ -92,6 +93,36 @@
 
 ---
 
+### Reunión 04
+ 
+| | |
+|---|---|
+| **Fecha** | 06/12/2026 |
+| **Asistentes** | Javier Muriel, Enrique Purcell, Irene Rufián |
+| **Ausencias** | --- |
+| **Orden del día** | Seguimiento del trabajo comprometido en la reunión 03 y aprobación de las decisiones tomadas en los Issues desde entonces. |
+| **Decisiones tomadas** | D-14, D-15, D-16, D-17|
+ 
+**Estado del trabajo comprometido en la reunión 03**
+ 
+- **2FA (#200, Irene Rufián):** integradas en `trunk` #23 (campos del modelo), #24 (activar desde el perfil) y #27 (desactivar). #25 (código al iniciar sesión) en revisión. Quedan *Recovery codes* y *Enforce 2FA on every login path*, que dependen de #25.
+- **Sesiones (#202, Enrique Purcell):** terminado Active session management e integrado a `trunk`. 
+- **WIs obligatorios (Javier Muriel):** #5 (vista previa de la tabla) en curso. 
+- **CI/CD y despliegue:** integrados en `trunk` el arreglo de los tests E2E y la carga de datos iniciales en producción .
+- **Documentación:** el acta y el diario v2.0.0 se han integrado en `trunk` (#43).
+ 
+**Tareas asignadas**
+ 
+| Tarea | Responsable | Fecha comprometida |
+|---|---|---|
+| Terminar 2FA | Irene Rufián | 8/12/2026 |
+| Hacer los WIs obligatorios | Javier Muriel | 08/12/2026 |
+| Hacer Embeddable badge (for GitHub/Websites) | Enrique Purcell | 08/12/2026 |
+
+**Punto siguiente:** establecer una reunión cuando estén terminadas las tareas comprometidas para organizar la presentación y el vídeo.
+
+---
+
 ## Registro de decisiones
 
 | ID | Fecha | Decisión | Alternativas descartadas | Motivo | Documentos afectados y versión | Vigencia |
@@ -109,6 +140,10 @@
 | D-11 | 02/12/2026 | Registrar las revisiones y las aprobaciones en el Issue y añadir una definición de terminado al flujo de trabajo. | Seguir aprobando por WhatsApp. | El enunciado pide que las decisiones sean trazables y que el profesorado pueda consultarlas, y WhatsApp no lo permite. | Acta Fundacional (V2.0.0), apartado 5.3 | Vigente |
 | D-12 | 02/12/2026 | Ejecutar `CI_pytest` en cualquier push y usar el tipo `feat` en los commits. | Mantener `CI_pytest` solo en `main`, como en la configuración original. | El acta exige que `trunk` pase las pruebas, y con el trigger original eso no se comprobaba. Además, un commit con el tipo `feature:` hace fallar `CI_commits`. | Acta Fundacional (V2.0.0), apartados 5.2 y 6.1; workflow `CI_pytest` | Vigente |
 | D-13 | 02/12/2026 | La documentación se hace en Markdown. | Seguir haciéndola en Word. | Los documentos se versionan con Git igual que el código: se ve qué cambió, quién lo cambió y cuándo, y el profesorado puede consultarlo directamente en GitHub. No hace falta subir un PDF nuevo en cada cambio. Los conflictos en Markdown son de texto y se resuelven como en el código, mientras que un .docx no se puede fusionar. | Acta Fundacional (V2.0.0) y Diario del Equipo (V2.0.0), los dos en formato .md | Vigente |
+| D-14 | 05/12/2026 | Cuando un work item se divide en sub-issues, se crea una rama por cada sub-issue. El issue padre no tiene rama propia y se cierra cuando todas sus sub-issues están cerradas. | Una sola rama por work item. | El acta pide ramas cortas, ligadas a un Issue concreto e integradas con frecuencia. Con una rama por work item, ninguna sub-issue se podría cerrar hasta el final y aumentaría el riesgo de conflictos en `trunk`. | Acta Fundacional, apartado 5 | Vigente |
+| D-15 | 05/12/2026 | La migración de sesiones en #31 conserva el número `003` y la del 2FA (#23) pasa a ser `004`. A partir de ahora, en caso de coincidencia, conserva el número la rama que se integra primero en `trunk`. | Mantener el 2FA como `003` y renumerar la migración de sesiones. | #23 se integró primero y D-10 ya fijaba ese orden. Dos migraciones con el mismo número rompen `flask db upgrade` y `CI_pytest`. | `migrations/versions/`; Issues #23 y #31 | Vigente |
+| D-16 | 06/12/2026 | Configurar la variable `DOMAIN` en Render con el dominio público del servicio. Construir las URL de los datasets desde la configuración, sin el `http://` fijo. | Dejarlo como está. Corregir ya el código. | Sin `DOMAIN`, los enlaces a los datasets en el despliegue apuntan a `localhost`, y la aplicación desplegada se va a enseñar en el vídeo y en la defensa. Configurar la variable es inmediato; cambiar el código necesita tests y revisión. | Configuración de Render | Vigente |
+| D-17 | 06/12/2026 | No se van a quitar los commits previos al fork. | Reescribir el historial. | Habría que hacer *force push* sobre `trunk` y `main`, que el acta prohíbe (apartado 8.3). Cambiarían los identificadores de todos los commits, se romperían los clones y las ramas abiertas del equipo y dejarían de valer las referencias a commits en los Issues y en el diario. | Repositorio de GitHub (historial de `trunk` y `main`) | Vigente |
 
 ---
 
@@ -122,3 +157,4 @@ Estados posibles: abierta, cerrada (plan de recuperación cumplido) o escalada a
 |---|---|---|---|---|---|
 | I-01 | 02/12/2026 | Emilio Díaz | Deja el equipo. | Se redistribuyen sus tareas (D-09) y se comunica al tutor y al coordinador (D-07). | Cerrada |
 | I-02 | 02/12/2026 | Marco Visentin | Deja el equipo. | Se redistribuyen sus tareas (D-09) y se comunica al tutor y al coordinador (D-07). | Cerrada |
+| I-03 | 05/12/2026 | Irene Rufián | Dos commits directos en `main` (`4cb80b0` y `b431fa8`) con mensajes que no siguen Conventional Commits. | No se reescribe el historial, porque el *force push* sobre `main` está prohibido. El acta y el diario se integran en `trunk` siguiendo el flujo de trabajo, mediante el issue #43 y la rama `docs/team-diary-v2`. | Cerrada |
