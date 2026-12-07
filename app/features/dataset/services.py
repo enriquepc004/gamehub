@@ -406,18 +406,22 @@ class DSDownloadRecordService(BaseService):
     def __init__(self):
         super().__init__(DSDownloadRecordRepository())
 
-    def record_download(self, user, dataset_id: int, cookie: str) -> None:
+    def count_for_dataset(self, dataset: DataSet | GameDataset) -> int:
+        return self.repository.count_for_dataset(dataset.id, is_game=isinstance(dataset, GameDataset))
+
+    def record_download(self, user, dataset_id: int, cookie: str, *, is_game: bool = False) -> None:
         """Record a download once per (user/anonymous, dataset, cookie) tuple."""
         from datetime import datetime, timezone
 
         user_id = user.id if user.is_authenticated else None
-        if self.repository.find_by_user_dataset_cookie(user_id, dataset_id, cookie):
+        if self.repository.find_by_user_dataset_cookie(user_id, dataset_id, cookie, is_game=is_game):
             return
+        dataset_reference = {"game_dataset_id" if is_game else "dataset_id": dataset_id}
         self.create(
             user_id=user_id,
-            dataset_id=dataset_id,
             download_date=datetime.now(timezone.utc),
             download_cookie=cookie,
+            **dataset_reference,
         )
 
 

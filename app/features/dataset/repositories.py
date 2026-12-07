@@ -32,8 +32,15 @@ class DSDownloadRecordRepository(BaseRepository):
     def total_dataset_downloads(self) -> int:
         return self.model.query.count()
 
-    def find_by_user_dataset_cookie(self, user_id, dataset_id: int, cookie: str):
-        return self.model.query.filter_by(user_id=user_id, dataset_id=dataset_id, download_cookie=cookie).first()
+    def _dataset_records(self, dataset_id: int, is_game: bool):
+        column = self.model.game_dataset_id if is_game else self.model.dataset_id
+        return self.model.query.filter(column == dataset_id)
+
+    def count_for_dataset(self, dataset_id: int, *, is_game: bool = False) -> int:
+        return self._dataset_records(dataset_id, is_game).count()
+
+    def find_by_user_dataset_cookie(self, user_id, dataset_id: int, cookie: str, *, is_game: bool = False):
+        return self._dataset_records(dataset_id, is_game).filter_by(user_id=user_id, download_cookie=cookie).first()
 
 
 class DSMetaDataRepository(BaseRepository):
