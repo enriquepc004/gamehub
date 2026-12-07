@@ -59,7 +59,25 @@ class TwoFactorService:
 
         user.two_factor_enabled = True
         db.session.commit()
+        self._end_sessions_started_without_2fa(user)
         return True
+
+    def _end_sessions_started_without_2fa(self, user) -> None:
+        """Sessions (and their remember-me cookies) opened before 2FA never passed the code (#28).
+
+        The current session is kept: its user has just entered a valid code.
+        """
+        from app.features.auth.sessions import (
+            current_session_id,
+            revoke_all_user_sessions,
+            revoke_other_user_sessions,
+        )
+
+        session_id = current_session_id()
+        if session_id:
+            revoke_other_user_sessions(user.id, session_id)
+        else:
+            revoke_all_user_sessions(user.id)
 
     def disable(self, user, code: str) -> bool:
         """Turn 2FA off. Requires a current valid code; removes the secret and the recovery codes."""
