@@ -14,8 +14,16 @@ def _utcnow():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-def start_user_session(user: User, remember: bool) -> bool:
+def start_user_session(user: User, remember: bool, second_factor_verified: bool = False) -> bool:
+    """Log the user in and record the server-side session.
+
+    Single entry point for every login path (#28): a user with 2FA is only logged in
+    when the caller has checked the second factor, so a new login path (e.g. ORCID)
+    cannot skip it by mistake.
+    """
     if not user.is_active:
+        return False
+    if user.two_factor_enabled and not second_factor_verified:
         return False
 
     now = _utcnow()
@@ -84,6 +92,15 @@ def revoke_other_user_sessions(user_id: int, current_session_id: str) -> int:
             UserSession.id != current_session_id,
         )
         .values(ended_at=now)
+    )
+    db.session.commit()
+    return result.rowcount
+
+
+def revoke_all_user_sessions(user_id: int) -> int:
+    now = _utcnow()
+    result = db.session.execute(
+        update(UserSession).where(UserSession.user_id == user_id, UserSession.active_at(now)).values(ended_at=now)
     )
     db.session.commit()
     return result.rowcount
