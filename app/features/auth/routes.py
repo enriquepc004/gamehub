@@ -81,7 +81,12 @@ def login_two_factor():
 
     form = TwoFactorLoginForm()
     if request.method == "POST" and form.validate_on_submit():
-        if two_factor_service.verify_code(user, form.code.data):
+        code = form.code.data
+        is_totp = code.strip().isdigit()
+        valid = (
+            two_factor_service.verify_code(user, code) if is_totp else two_factor_service.use_recovery_code(user, code)
+        )
+        if valid:
             remember = pending_login.remember()
             pending_login.clear()
             start_user_session(user, remember=remember)
