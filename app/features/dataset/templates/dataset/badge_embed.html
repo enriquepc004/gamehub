@@ -1,0 +1,25 @@
+{% set alt_text = "GameHub dataset badge" %}
+{% set markdown %}[![{{ alt_text }}](<{{ badge.image_url }}>)](<{{ badge.dataset_url }}>){% endset %}
+{% set html %}<a href="{{ badge.dataset_url }}"><img src="{{ badge.image_url }}" alt="{{ alt_text }}"></a>{% endset %}
+<section class="card" aria-labelledby="dataset-badge-heading">
+    <div class="card-body">
+        <h2 class="h3" id="dataset-badge-heading">Embed badge</h2>
+        <a class="d-inline-block mw-100 mb-3" href="{{ url_for('dataset.subdomain_index', doi=dataset.ds_meta_data.dataset_doi) }}">
+            <img class="img-fluid" src="{{ url_for('dataset.dataset_badge', doi=dataset.ds_meta_data.dataset_doi) }}" alt="{{ alt_text }}">
+        </a>
+
+        <div class="mb-3">
+            <label class="form-label" for="dataset-badge-markdown">Markdown</label>
+            <textarea class="form-control font-monospace mb-2" id="dataset-badge-markdown" rows="2" readonly spellcheck="false">{{ markdown | forceescape }}</textarea>
+            <button type="button" class="btn btn-outline-primary btn-sm" data-copy-badge="dataset-badge-markdown">Copy Markdown</button>
+        </div>
+
+        <div>
+            <label class="form-label" for="dataset-badge-html">HTML</label>
+            <textarea class="form-control font-monospace mb-2" id="dataset-badge-html" rows="2" readonly spellcheck="false">{{ html | forceescape }}</textarea>
+            <button type="button" class="btn btn-outline-primary btn-sm" data-copy-badge="dataset-badge-html">Copy HTML</button>
+        </div>
+
+        <div id="dataset-badge-copy-status" role="status" class="small mt-2"></div>
+    </div>
+</section>

@@ -249,3 +249,20 @@ var currentId = 0;
             let orcidRegex = /^\d{4}-\d{4}-\d{4}-\d{4}$/;
             return orcidRegex.test(orcid);
         }
+
+document.querySelectorAll('[data-copy-badge]').forEach((button) => {
+    button.addEventListener('click', async () => {
+        const snippet = document.getElementById(button.dataset.copyBadge);
+        const status = document.getElementById('dataset-badge-copy-status');
+        status.textContent = '';
+
+        try {
+            await navigator.clipboard.writeText(snippet.value);
+            status.textContent = 'Copied to clipboard.';
+        } catch {
+            snippet.focus();
+            snippet.select();
+            status.textContent = 'Snippet selected. Copy it using your browser.';
+        }
+    });
+});

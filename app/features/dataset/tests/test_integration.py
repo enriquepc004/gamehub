@@ -95,6 +95,7 @@ def test_unsynchronized_dataset_page_renders_for_its_owner(test_client):
     assert response.status_code == 200
     assert "Work in progress" in body
     assert "Data Management Plan" in body
+    assert "dataset-badge-heading" not in body
 
 
 def test_unsynchronized_dataset_page_404s_once_the_dataset_has_a_doi(test_client):
@@ -128,6 +129,22 @@ def test_doi_landing_page_renders_a_dataset_without_tags(test_client):
 
     assert response.status_code == 200
     assert "Untagged dataset" in body
+
+
+def test_uvl_dataset_page_shows_embed_snippets_with_the_request_origin(test_client, monkeypatch):
+    with test_client.application.app_context():
+        owner = UserRepository().create(email="owner@example.com", password="pass")
+        _make_dataset(owner.id, doi="10.1234/embed-uvl")
+    monkeypatch.setitem(test_client.application.config, "DOMAIN", None)
+    monkeypatch.setitem(test_client.application.config, "PUBLIC_URL_SCHEME", None)
+
+    response = test_client.get("/doi/10.1234/embed-uvl/", base_url="https://gamehub.test")
+
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    assert 'id="dataset-badge-markdown"' in page
+    assert 'id="dataset-badge-html"' in page
+    assert "https://gamehub.test/doi/10.1234/embed-uvl/badge.svg" in page
 
 
 def test_doi_landing_page_redirects_a_superseded_doi(test_client):

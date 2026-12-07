@@ -30,6 +30,7 @@ from app.features.dataset.services import (
     DSViewRecordService,
     GameDataSetService,
 )
+from app.features.dataset.urls import public_doi_url
 
 logger = logging.getLogger(__name__)
 
@@ -203,7 +204,7 @@ def dataset_badge(doi):
     return response
 
 
-@dataset_bp.route("/doi/<path:doi>/", methods=["GET"])
+@dataset_bp.route("/doi/<path:doi>/", methods=["GET"], strict_slashes=False)
 def subdomain_index(doi):
 
     # Check if the DOI is an old DOI
@@ -213,13 +214,18 @@ def subdomain_index(doi):
         return redirect(url_for("dataset.subdomain_index", doi=new_doi), code=302)
 
     dataset = _get_dataset_by_doi(doi)
+    doi = dataset.ds_meta_data.dataset_doi
+    badge = {
+        "image_url": public_doi_url("dataset.dataset_badge", doi),
+        "dataset_url": public_doi_url("dataset.subdomain_index", doi),
+    }
     if isinstance(dataset, GameDataset):
         # DSViewRecord points at data_set, so GameHub views are not recorded yet
-        return render_template("dataset/view_game_dataset.html", dataset=dataset)
+        return render_template("dataset/view_game_dataset.html", dataset=dataset, badge=badge)
 
     # Save the cookie to the user's browser
     user_cookie = ds_view_record_service.create_cookie(dataset=dataset)
-    resp = make_response(render_template("dataset/view_dataset.html", dataset=dataset))
+    resp = make_response(render_template("dataset/view_dataset.html", dataset=dataset, badge=badge))
     resp.set_cookie("view_cookie", user_cookie, max_age=60 * 60 * 24 * 365 * 2)
 
     return resp

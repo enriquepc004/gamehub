@@ -22,6 +22,7 @@ from app.features.dataset.repositories import (
     GameDatasetFileRepository,
     GameDataSetRepository,
 )
+from app.features.dataset.urls import public_doi_url
 from app.features.featuremodel.repositories import FeatureModelRepository, FMMetaDataRepository
 from app.features.hubfile.repositories import (
     HubfileDownloadRecordRepository,
@@ -260,9 +261,9 @@ class DataSetService(BaseService):
 
         return tmp_dir, zip_name
 
-    def get_uvlhub_doi(self, dataset: DataSet) -> str:
-        domain = os.getenv("DOMAIN", "localhost")
-        return f"http://{domain}/doi/{dataset.ds_meta_data.dataset_doi}"
+    def get_uvlhub_doi(self, dataset: DataSet | GameDataset) -> str:
+        doi = str(dataset.ds_meta_data.dataset_doi)
+        return public_doi_url("dataset.subdomain_index", doi).removesuffix("/")
 
 
 def free_filename(folder: str, filename: str) -> str:
