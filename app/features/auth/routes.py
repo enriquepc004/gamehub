@@ -89,7 +89,7 @@ def login_two_factor():
         if valid:
             remember = pending_login.remember()
             pending_login.clear()
-            start_user_session(user, remember=remember)
+            start_user_session(user, remember=remember, second_factor_verified=True)
             return redirect(url_for("public.index"))
 
         if pending_login.register_failed_attempt() == 0:
