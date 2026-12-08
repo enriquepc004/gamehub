@@ -32,6 +32,7 @@ from app.features.dataset.services import (
     DSViewRecordService,
     GameDataSetService,
 )
+from app.features.dataset.urls import public_doi_url
 
 logger = logging.getLogger(__name__)
 
@@ -205,7 +206,7 @@ def dataset_badge(doi):
     return response
 
 
-@dataset_bp.route("/doi/<path:doi>/", methods=["GET"])
+@dataset_bp.route("/doi/<path:doi>/", methods=["GET"], strict_slashes=False)
 def subdomain_index(doi):
 
     # Check if the DOI is an old DOI
@@ -215,13 +216,18 @@ def subdomain_index(doi):
         return redirect(url_for("dataset.subdomain_index", doi=new_doi), code=302)
 
     dataset = _get_dataset_by_doi(doi)
+    doi = dataset.ds_meta_data.dataset_doi
+    badge = {
+        "image_url": public_doi_url("dataset.dataset_badge", doi),
+        "dataset_url": public_doi_url("dataset.subdomain_index", doi),
+    }
     if isinstance(dataset, GameDataset):
         # DSViewRecord points at data_set, so GameHub views are not recorded yet
-        return render_game_csv_preview(dataset, "dataset/view_game_dataset.html")
+        return render_game_csv_preview(dataset, "dataset/view_game_dataset.html", badge=badge)
 
     # Save the cookie to the user's browser
     user_cookie = ds_view_record_service.create_cookie(dataset=dataset)
-    resp = make_response(render_template("dataset/view_dataset.html", dataset=dataset))
+    resp = make_response(render_template("dataset/view_dataset.html", dataset=dataset, badge=badge))
     resp.set_cookie("view_cookie", user_cookie, max_age=60 * 60 * 24 * 365 * 2)
 
     return resp
@@ -247,7 +253,7 @@ def view_owned_game_dataset(dataset_id):
     return render_game_csv_preview(dataset, "dataset/view_game_csv_preview.html")
 
 
-def render_game_csv_preview(dataset, template):
+def render_game_csv_preview(dataset, template, *, badge=None):
     files = sorted(dataset.files, key=lambda file: (file.name.casefold(), file.id))
     selected_id = request.args.get("csv")
     selected_file = next((file for file in files if str(file.id) == selected_id), None)
@@ -268,6 +274,7 @@ def render_game_csv_preview(dataset, template):
     return render_template(
         template,
         dataset=dataset,
+        badge=badge,
         files=files,
         selected_file=selected_file,
         columns=PREVIEW_COLUMNS,

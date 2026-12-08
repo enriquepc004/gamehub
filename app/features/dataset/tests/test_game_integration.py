@@ -4,7 +4,9 @@ import io
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
+import mistune
 import pytest
+from bs4 import BeautifulSoup
 
 from app import db
 from app.features.auth.models import User
@@ -108,6 +110,38 @@ def test_doi_page_shows_a_game_dataset(test_client):
     assert "GameHub" in page
     assert "a.csv" in page and "b.csv" in page
     assert f"/dataset/game/download/{dataset_id}" in page
+
+
+def test_game_dataset_badge_embed_links_use_the_public_https_urls(test_client, monkeypatch):
+    doi = "10.1234/steam)&copy;"
+    _make_game_dataset(test_client.application, doi=doi)
+    monkeypatch.setitem(test_client.application.config, "DOMAIN", "gamehub.example")
+    monkeypatch.setitem(test_client.application.config, "PUBLIC_URL_SCHEME", "https")
+
+    dataset_path = f"/doi/{doi}/"
+    image_path = f"{dataset_path}badge.svg"
+    response = test_client.get(dataset_path, base_url="http://internal.test")
+
+    assert response.status_code == 200
+    page = BeautifulSoup(response.data, "html.parser")
+    section = page.select_one('section[aria-labelledby="dataset-badge-heading"]')
+    preview = section.select_one("a")
+    assert preview["href"] == dataset_path
+    assert preview.img["src"] == image_path
+    assert test_client.get(preview.img["src"]).mimetype == "image/svg+xml"
+    assert test_client.get(dataset_path.removesuffix("/"), base_url="http://internal.test").status_code == 200
+
+    dataset_url = f"https://gamehub.example{dataset_path}"
+    image_url = f"https://gamehub.example{image_path}"
+    for slug, render in (("markdown", mistune.html), ("html", str)):
+        field_id = f"dataset-badge-{slug}"
+        field = section.select_one(f"textarea#{field_id}")
+        assert field.has_attr("readonly")
+        assert section.select_one(f'button[data-copy-badge="{field_id}"]') is not None
+        embed = BeautifulSoup(render(field.get_text()), "html.parser").select_one("a")
+        assert embed["href"] == dataset_url
+        assert embed.img["src"] == image_url
+        assert embed.img["alt"] == "GameHub dataset badge"
 
 
 def test_doi_page_still_returns_404_for_an_unknown_doi(test_client):
