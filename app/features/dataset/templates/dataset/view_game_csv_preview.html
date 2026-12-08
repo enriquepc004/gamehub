@@ -1,0 +1,26 @@
+{% extends "base_template.html" %}
+
+{% block title %}{{ dataset.ds_meta_data.title }}{% endblock %}
+
+{% block content %}
+<a href="{{ url_for('explore.index') }}" class="btn btn-primary btn-sm mb-3">Explore more datasets</a>
+
+<div class="card">
+    <div class="card-body">
+        <p class="text-muted mb-1">GameHub dataset</p>
+        <h1>{{ dataset.ds_meta_data.title }}</h1>
+        <p>{{ dataset.ds_meta_data.description }}</p>
+        {% if dataset.ds_meta_data.authors %}
+        <p>Authors: {{ dataset.ds_meta_data.authors | map(attribute='name') | join(', ') }}</p>
+        {% endif %}
+        {% if dataset.ds_meta_data.tags %}
+        <p>Tags: {{ dataset.ds_meta_data.tags }}</p>
+        {% endif %}
+        {% if dataset.ds_meta_data.dataset_doi %}
+        <p>DOI: {{ dataset.ds_meta_data.dataset_doi }}</p>
+        {% endif %}
+    </div>
+</div>
+
+{% include "dataset/_game_csv_preview.html" %}
+{% endblock %}
