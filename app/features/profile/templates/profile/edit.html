@@ -102,6 +102,24 @@
 
 
         </div>
+        
+        <div class="col-12 col-lg-6">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">Two-factor authentication</h5>
+                    {% if current_user.two_factor_enabled %}
+                        <p><span class="badge bg-success">Enabled</span></p>
+                        <p>Recovery codes left: <strong>{{ current_user.recovery_codes | rejectattr('used') | list | length }}</strong></p>
+                        <a href="{{ url_for('profile.two_factor_regenerate_recovery_codes') }}" class="btn btn-outline-primary">New recovery codes</a>
+                        <a href="{{ url_for('profile.two_factor_disable') }}" class="btn btn-outline-danger">Disable 2FA</a>
+                    {% else %}
+                        <p><span class="badge bg-secondary">Disabled</span></p>
+                        <a href="{{ url_for('profile.two_factor_setup') }}" class="btn btn-outline-primary">Enable 2FA</a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
 
         <div class="row">
 

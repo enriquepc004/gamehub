@@ -97,6 +97,13 @@ chico sundermann">
                         </a>
                     </li>
 
+                    <li class="sidebar-item {{ 'active' if request.endpoint == 'dataset.create_game_dataset' else '' }}">
+                        <a class="sidebar-link" href="{{ url_for('dataset.create_game_dataset') }}">
+                            <i class="align-middle" data-feather="upload"></i> <span
+                                class="align-middle">Upload GameHub dataset</span>
+                        </a>
+                    </li>
+
                     <li class="sidebar-item {{ 'active' if request.endpoint == 'dataset.list_dataset' else '' }}">
                         <a class="sidebar-link" href="{{ url_for('dataset.list_dataset') }}">
                             <i class="align-middle" data-feather="list"></i> <span
@@ -112,6 +119,20 @@ chico sundermann">
                         <a class="sidebar-link" href="{{ url_for('profile.edit_profile') }}">
                             <i class="align-middle" data-feather="user"></i> <span
                                 class="align-middle">Edit profile</span>
+                        </a>
+                    </li>
+
+                    <li class="sidebar-item {{ 'active' if request.endpoint == 'profile.change_password' else '' }}">
+                        <a class="sidebar-link" href="{{ url_for('profile.change_password') }}">
+                            <i class="align-middle" data-feather="key"></i> <span
+                                class="align-middle">Change password</span>
+                        </a>
+                    </li>
+
+                    <li class="sidebar-item {{ 'active' if request.endpoint == 'profile.active_sessions' else '' }}">
+                        <a class="sidebar-link" href="{{ url_for('profile.active_sessions') }}">
+                            <i class="align-middle" data-feather="monitor"></i> <span
+                                class="align-middle">Active sessions</span>
                         </a>
                     </li>
 

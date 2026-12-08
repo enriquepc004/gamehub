@@ -57,6 +57,14 @@ else
     flask db upgrade
 fi
 
+# Load the same initial data as development after the migrations are applied.
+DEMO_USERS=$(mariadb -u "$MARIADB_USER" -p"$MARIADB_PASSWORD" -h "$MARIADB_HOSTNAME" -P "$MARIADB_PORT" \
+    -D "$MARIADB_DATABASE" -sse "SELECT COUNT(*) FROM user WHERE email IN ('user1@example.com', 'user2@example.com');")
+if [ "$DEMO_USERS" -eq 0 ]; then
+    echo "Loading initial data..."
+    FLASK_APP=app rosemary db:seed -y
+fi
+
 # Start the application using Gunicorn, binding it to port 80
 # Set the logging level to info and the timeout to 3600 seconds
 exec gunicorn --bind 0.0.0.0:80 app:app --log-level info --timeout 3600

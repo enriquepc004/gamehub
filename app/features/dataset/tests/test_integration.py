@@ -6,11 +6,14 @@ file endpoints) as well as the ``/api/v1/datasets`` REST resource.
 
 import io
 from datetime import datetime, timezone
+from xml.etree import ElementTree
 
+import cachelib.simple
 import pytest
 
+from app import db
 from app.features.auth.repositories import UserRepository
-from app.features.dataset.models import PublicationType
+from app.features.dataset.models import DSDownloadRecord, PublicationType
 from app.features.dataset.repositories import DataSetRepository, DOIMappingRepository, DSMetaDataRepository
 from app.features.featuremodel.repositories import FeatureModelRepository, FMMetaDataRepository
 from app.features.hubfile.repositories import HubfileRepository
@@ -141,6 +144,79 @@ def test_doi_landing_page_redirects_a_superseded_doi(test_client):
 
 def test_doi_landing_page_404s_for_an_unknown_doi(test_client):
     assert test_client.get("/doi/10.1234/does-not-exist/").status_code == 404
+
+
+def test_doi_badge_returns_valid_svg_with_escaped_metadata_and_dataset_downloads(test_client):
+    title = 'Café & "games" <demo/>\x01'
+    doi = "10.1234/collections/games&tools"
+    with test_client.application.app_context():
+        owner = UserRepository().create(email="owner@example.com", password="pass")
+        dataset = _make_dataset(owner.id, title=title, doi=doi)
+        other_dataset = _make_dataset(owner.id, doi="10.1234/other")
+        db.session.add_all(
+            [
+                DSDownloadRecord(dataset_id=dataset.id, download_cookie="first"),
+                DSDownloadRecord(dataset_id=dataset.id, download_cookie="second"),
+                DSDownloadRecord(dataset_id=other_dataset.id, download_cookie="third"),
+            ]
+        )
+        db.session.commit()
+
+    response = test_client.get(f"/doi/{doi}/badge.svg")
+
+    assert response.status_code == 200
+    assert response.mimetype == "image/svg+xml"
+    badge = ElementTree.fromstring(response.data)
+    assert badge.tag == "{http://www.w3.org/2000/svg}svg"
+    assert [label.text for label in badge.findall(".//{*}text")] == [title.replace("\x01", "�"), doi, "2 downloads"]
+    assert badge.find(".//{*}demo") is None
+    assert "Set-Cookie" not in response.headers
+
+
+def test_doi_badge_shows_a_short_title_and_refreshes_when_cache_expires(test_client, monkeypatch):
+    now = 1000
+    monkeypatch.setattr(cachelib.simple, "time", lambda: now)
+    title = "A dataset with a title that is too long to fit in the badge"
+    doi = "10.1234/badge-cache"
+    with test_client.application.app_context():
+        owner = UserRepository().create(email="owner@example.com", password="pass")
+        dataset_id = _make_dataset(owner.id, title=title, doi=doi).id
+
+    path = f"/doi/{doi}/badge.svg"
+    initial = test_client.get(path)
+    assert initial.status_code == 200
+    assert initial.cache_control.public
+    assert initial.cache_control.max_age == 60
+    badge = ElementTree.fromstring(initial.data)
+    assert title in badge.find("{*}title").text
+    assert [label.text for label in badge.findall(".//{*}text")] == [title[:39].rstrip() + "…", doi, "0 downloads"]
+
+    with test_client.application.app_context():
+        db.session.add(DSDownloadRecord(dataset_id=dataset_id, download_cookie="new-download"))
+        db.session.commit()
+
+    assert test_client.get(path).data == initial.data
+    now += initial.cache_control.max_age
+    badge = ElementTree.fromstring(test_client.get(path).data)
+    assert badge.findall(".//{*}text")[-1].text == "1 download"
+
+
+def test_doi_badge_404s_for_an_unknown_doi(test_client):
+    assert test_client.get("/doi/10.1234/missing-badge/badge.svg").status_code == 404
+
+
+def test_doi_badge_redirects_a_superseded_doi_to_the_new_badge(test_client):
+    with test_client.application.app_context():
+        owner = UserRepository().create(email="owner@example.com", password="pass")
+        _make_dataset(owner.id, doi="10.5678/new-badge")
+        DOIMappingRepository().create(dataset_doi_old="10.1234/old-badge", dataset_doi_new="10.5678/new-badge")
+
+    response = test_client.get("/doi/10.1234/old-badge/badge.svg", follow_redirects=True)
+
+    assert response.status_code == 200
+    assert response.history[0].status_code == 302
+    assert response.request.path == "/doi/10.5678/new-badge/badge.svg"
+    assert ElementTree.fromstring(response.data).findall(".//{*}text")[1].text == "10.5678/new-badge"
 
 
 def test_upload_dataset_rejects_a_form_that_fails_validation(test_client):

@@ -88,13 +88,13 @@ def test_unpublished_preview_is_only_available_to_the_owner(test_client, game_cs
         dataset = GameDataset.query.join(GameDataset.ds_meta_data).filter_by(dataset_doi="10.1234/preview").one()
         dataset.ds_meta_data.dataset_doi = None
         db.session.commit()
-        dataset_id, owner_id = dataset.id, dataset.user_id
+        dataset_id = dataset.id
 
     url = f"/dataset/game/{dataset_id}/"
     assert test_client.get(url).status_code == 302
 
-    with test_client.session_transaction() as session:
-        session["_user_id"] = str(owner_id)
+    login = test_client.post("/login", data={"email": "preview@example.com", "password": "secret"})
+    assert login.status_code == 302
     response = test_client.get(url)
     assert response.status_code == 200
     assert BeautifulSoup(response.data, "html.parser").select_one("#csv-preview-filename").text == "a.csv"

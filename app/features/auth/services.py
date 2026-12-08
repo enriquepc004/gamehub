@@ -1,11 +1,12 @@
 import os
 
-from flask_login import current_user, login_user
+from flask_login import current_user
 from splent_framework.configuration.configuration import uploads_folder_name
 from splent_framework.services.BaseService import BaseService
 
 from app.features.auth.models import User
 from app.features.auth.repositories import UserRepository
+from app.features.auth.sessions import current_session_id, revoke_other_user_sessions, start_user_session
 from app.features.profile.models import UserProfile
 from app.features.profile.repositories import UserProfileRepository
 
@@ -15,12 +16,32 @@ class AuthenticationService(BaseService):
         super().__init__(UserRepository())
         self.user_profile_repository = UserProfileRepository()
 
-    def login(self, email, password, remember=True):
+    def authenticate(self, email, password) -> User | None:
+        """Check the password only. Does not log the user in."""
         user = self.repository.get_by_email(email)
         if user is not None and user.check_password(password):
-            login_user(user, remember=remember)
-            return True
-        return False
+            return user
+        return None
+
+    def login(self, email, password, remember=True):
+        """Log in a user without 2FA. Users with 2FA must also pass the code step."""
+        user = self.authenticate(email, password)
+        if user is None or user.two_factor_enabled:
+            return False
+        return start_user_session(user, remember=remember)
+
+    def change_password(self, current_password: str, new_password: str) -> bool:
+        user = self.get_authenticated_user()
+        if user is None or not user.check_password(current_password):
+            return False
+
+        session_id = current_session_id()
+        if session_id is None:
+            raise RuntimeError("Authenticated password changes require an active server-side session.")
+
+        user.set_password(new_password)
+        revoke_other_user_sessions(user.id, session_id)
+        return True
 
     def is_email_available(self, email: str) -> bool:
         return self.repository.get_by_email(email) is None

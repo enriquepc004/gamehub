@@ -1,0 +1,55 @@
+# ----------------------------------------------------------------------------
+# Integration and Selenium Tests Workflow
+# Runs nightly and on demand against the development Docker Compose stack.
+# ----------------------------------------------------------------------------
+
+name: Integration and Selenium Tests
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+      timezone: Europe/Madrid
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration_and_selenium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      # Step 1: Checkout the repository code
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      # Step 2: Start GameHub, MariaDB and the Chrome node
+      - name: Start test services
+        run: |
+          cp .env.docker.example .env
+          docker compose -f docker/docker-compose.dev.yml up --build --detach nginx selenium-chrome
+
+      # Step 3: Wait for the app and Selenium Grid to accept requests
+      - name: Wait for test services
+        shell: bash
+        run: |
+          for attempt in {1..60}; do
+            if curl --fail --silent --max-time 5 http://127.0.0.1/ >/dev/null &&
+               curl --fail --silent --max-time 5 http://127.0.0.1:4444/status | jq -e '.value.ready' >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'GameHub or Selenium Grid did not become ready.' >&2
+          exit 1
+
+      # Step 4: Run both suites inside the app container
+      - name: Run integration and Selenium tests
+        run: |
+          docker compose -f docker/docker-compose.dev.yml exec -T web \
+            python -m pytest -m 'integration or e2e' app/features/ tests/
+
+      - name: Show test service logs
+        if: failure()
+        run: docker compose -f docker/docker-compose.dev.yml logs --no-color

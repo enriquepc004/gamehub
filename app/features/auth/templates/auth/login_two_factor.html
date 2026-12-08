@@ -1,0 +1,35 @@
+{% extends "base_template.html" %}
+
+{% block title %}Two-factor authentication{% endblock %}
+
+{% block content %}
+
+<h1 class="h2 mb-3"><b>Two-factor authentication</b></h1>
+
+<div class="row">
+    <div class="col-md-6 col-12">
+        {% if error %}
+        <div class="alert alert-danger" role="alert">{{ error }}</div>
+        {% endif %}
+
+        <p>Enter the 6-digit code from your authenticator app. If you don't have your phone, use one of your recovery codes (for example <code>ABCD-EFGH</code>).</p>
+
+        <form action="{{ url_for('auth.login_two_factor') }}" method="post" novalidate>
+            {{ form.hidden_tag() }}
+
+            <div class="mb-3">
+                {{ form.code.label(class="form-label") }}
+                {{ form.code(class="form-control", placeholder="123456 or ABCD-EFGH", autocomplete="one-time-code",
+                inputmode="numeric", autofocus=true) }}
+                {% for error in form.code.errors %}
+                <span style="color: red;">{{ error }}</span>
+                {% endfor %}
+            </div>
+
+            {{ form.submit(class="btn btn-primary") }}
+            <a href="{{ url_for('auth.login') }}" class="btn btn-secondary">Cancel</a>
+        </form>
+    </div>
+</div>
+
+{% endblock %}

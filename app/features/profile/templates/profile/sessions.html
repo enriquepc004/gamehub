@@ -1,0 +1,54 @@
+{% extends "base_template.html" %}
+
+{% block title %}Active sessions{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-3">Active sessions</h1>
+<p>Review the devices signed in to your account and close any session you no longer use.</p>
+
+<form method="POST" action="{{ url_for('profile.close_other_sessions') }}" class="mb-3">
+    {{ form.hidden_tag() }}
+    <button type="submit" class="btn btn-outline-danger">Close all other sessions</button>
+</form>
+
+{% if sessions %}
+<div class="card shadow-sm">
+    <div class="table-responsive">
+        <table class="table table-hover mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th scope="col">Device / browser</th>
+                    <th scope="col">IP address</th>
+                    <th scope="col">Created</th>
+                    <th scope="col">Last activity</th>
+                    <th scope="col">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for session in sessions %}
+                <tr>
+                    <td>
+                        {{ session.user_agent or "Unknown browser" }}
+                        {% if session.id == current_session_id %}
+                        <span class="badge text-bg-primary">Current session</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ session.ip_address or "Not available" }}</td>
+                    <td>{{ session.created_at.strftime("%Y-%m-%d %H:%M:%S UTC") }}</td>
+                    <td>{{ session.last_activity_at.strftime("%Y-%m-%d %H:%M:%S UTC") }}</td>
+                    <td>
+                        <form method="POST" action="{{ url_for('profile.close_session', session_id=session.id) }}">
+                            {{ form.hidden_tag() }}
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Close</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% else %}
+<div class="alert alert-info" role="alert">No active sessions.</div>
+{% endif %}
+{% endblock %}
