@@ -1,0 +1,163 @@
+from itertools import count
+
+import pytest
+
+from fakenodo import app as fakenodo
+
+pytestmark = pytest.mark.unit
+DEPOSITIONS = "/api/deposit/depositions"
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setattr(fakenodo, "records", {})
+    monkeypatch.setattr(fakenodo, "deposition_ids", count(1))
+    return fakenodo.app.test_client()
+
+
+def test_list_starts_empty(client):
+    response = client.get(DEPOSITIONS)
+
+    assert response.status_code == 200
+    assert response.get_json() == []
+
+
+@pytest.mark.parametrize("payload", [{}, {"metadata": {}}])
+def test_create_empty_draft(client, payload):
+    response = client.post(DEPOSITIONS, json=payload)
+
+    assert response.status_code == 201
+    draft = response.get_json()
+    assert isinstance(draft["id"], int) and draft["id"] > 0
+    assert draft["metadata"] == {}
+    assert draft["submitted"] is False
+    assert client.get(DEPOSITIONS).get_json() == [draft]
+
+
+def test_list_preserves_each_depositions_metadata(client):
+    expected = {}
+    for title in ("Steam games", "Steam reviews"):
+        metadata = {"title": title, "upload_type": "dataset", "creators": [{"name": "Jane Doe"}]}
+        response = client.post(DEPOSITIONS, json={"metadata": metadata})
+        assert response.status_code == 201
+        draft = response.get_json()
+        assert draft["metadata"] == metadata
+        assert draft["submitted"] is False
+        assert draft["id"] not in expected
+        expected[draft["id"]] = draft
+
+    listing = client.get(DEPOSITIONS)
+    assert listing.status_code == 200
+    drafts = listing.get_json()
+    assert len(drafts) == 2
+    assert {draft["id"]: draft for draft in drafts} == expected
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"", b"{", b"null", b"[]", b'{"metadata": null}', b'{"metadata": []}', b'{"metadata": "title"}'],
+    ids=["empty-body", "malformed-json", "null", "array", "null-metadata", "array-metadata", "string-metadata"],
+)
+def test_invalid_create_keeps_existing_draft(client, body):
+    existing = client.post(DEPOSITIONS, json={"metadata": {"title": "Original"}}).get_json()
+
+    response = client.post(DEPOSITIONS, data=body, content_type="application/json")
+
+    assert response.status_code == 400
+    assert response.get_json()["message"]
+    assert client.get(DEPOSITIONS).get_json() == [existing]
+
+
+def test_retrieve_requested_draft(client):
+    client.post(DEPOSITIONS, json={"metadata": {"title": "First"}})
+    draft = client.post(DEPOSITIONS, json={"metadata": {"title": "Second"}}).get_json()
+
+    response = client.get(f"{DEPOSITIONS}/{draft['id']}")
+
+    assert response.status_code == 200
+    assert response.get_json() == draft
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+@pytest.mark.parametrize("missing_id", [0, 2])
+def test_missing_deposition_returns_json_and_preserves_existing_draft(client, method, missing_id):
+    existing = client.post(DEPOSITIONS, json={}).get_json()
+
+    response = client.open(f"{DEPOSITIONS}/{missing_id}", method=method)
+
+    assert response.status_code == 404
+    assert response.get_json()["message"]
+    assert client.get(DEPOSITIONS).get_json() == [existing]
+
+
+def test_delete_removes_only_the_requested_draft(client):
+    survivor = client.post(DEPOSITIONS, json={"metadata": {"title": "Keep"}}).get_json()
+    removed = client.post(DEPOSITIONS, json={"metadata": {"title": "Delete"}}).get_json()
+    url = f"{DEPOSITIONS}/{removed['id']}"
+
+    response = client.delete(url)
+
+    assert response.status_code == 204
+    assert response.data == b""
+    assert client.get(url).status_code == 404
+    assert client.delete(url).status_code == 404
+    assert client.get(DEPOSITIONS).get_json() == [survivor]
+    new_draft = client.post(DEPOSITIONS, json={}).get_json()
+    assert new_draft["id"] not in (survivor["id"], removed["id"])
+
+
+@pytest.mark.parametrize("metadata", [{"title": "Updated"}, {}], ids=["replace", "clear"])
+def test_update_replaces_only_the_requested_drafts_metadata(client, metadata):
+    original = {"title": "Original", "description": "Old description"}
+    draft = client.post(DEPOSITIONS, json={"metadata": original}).get_json()
+    other = client.post(DEPOSITIONS, json={"metadata": {"title": "Other"}}).get_json()
+    url = f"{DEPOSITIONS}/{draft['id']}"
+
+    response = client.put(url, json={"metadata": metadata})
+
+    expected = {**draft, "metadata": metadata}
+    assert response.status_code == 200
+    assert response.get_json() == expected
+    assert client.get(url).get_json() == expected
+    assert {item["id"]: item for item in client.get(DEPOSITIONS).get_json()} == {
+        draft["id"]: expected,
+        other["id"]: other,
+    }
+
+
+def test_update_preserves_publication_status_and_doi(client):
+    draft = client.post(DEPOSITIONS, json={}).get_json()
+    deposition_id = draft["id"]
+    published = {**draft, "submitted": True, "doi": "10.0000/fake.1"}
+    fakenodo.records[deposition_id] = published.copy()
+    url = f"{DEPOSITIONS}/{deposition_id}"
+    metadata = {"title": "Updated"}
+
+    response = client.put(url, json={"metadata": metadata, "submitted": False, "doi": "ignored"})
+
+    assert response.status_code == 200
+    assert response.get_json() == {**published, "metadata": metadata}
+    assert client.get(url).get_json() == response.get_json()
+
+
+@pytest.mark.parametrize("body", [b"", b"{", b"null", b"[]", b"{}", b'{"metadata": null}', b'{"metadata": []}'])
+def test_invalid_update_preserves_existing_metadata(client, body):
+    draft = client.post(DEPOSITIONS, json={"metadata": {"title": "Original"}}).get_json()
+    url = f"{DEPOSITIONS}/{draft['id']}"
+
+    response = client.put(url, data=body, content_type="application/json")
+
+    assert response.status_code == 400
+    assert response.get_json()["message"]
+    assert client.get(url).get_json() == draft
+
+
+@pytest.mark.parametrize("missing_id", [0, 2])
+def test_update_missing_deposition_returns_json_and_creates_nothing(client, missing_id):
+    draft = client.post(DEPOSITIONS, json={}).get_json()
+
+    response = client.put(f"{DEPOSITIONS}/{missing_id}", json={"metadata": {"title": "Updated"}})
+
+    assert response.status_code == 404
+    assert response.get_json()["message"]
+    assert client.get(DEPOSITIONS).get_json() == [draft]
