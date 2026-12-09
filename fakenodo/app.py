@@ -26,12 +26,14 @@ def create_deposition():
 
     with records_lock:
         deposition_id = next(deposition_ids)
+        concept_id = uuid4()
         record = {
             "id": deposition_id,
             "metadata": payload.get("metadata", {}),
             "submitted": False,
             "files": [],
-            "conceptdoi": f"10.0000/fakenodo.concept.{uuid4().hex}",
+            "conceptdoi": f"10.0000/fakenodo.concept.{concept_id.hex}",
+            "conceptrecid": str(concept_id.int),
         }
         records[deposition_id] = record
     return jsonify(record), 201
@@ -147,6 +149,7 @@ def create_version_draft(deposition_id):
                 "submitted": False,
                 "files": deepcopy(original["files"]),
                 "conceptdoi": concept_doi,
+                "conceptrecid": original["conceptrecid"],
                 "previous_version_id": deposition_id,
             }
         else:
