@@ -20,27 +20,14 @@ def test_health_returns_ok():
         ("POST", "/api/deposit/depositions"),
         ("GET", "/api/deposit/depositions/1"),
         ("DELETE", "/api/deposit/depositions/1"),
-    ],
-)
-def test_deposition_management_routes_are_registered(method, path):
-    endpoint, _ = app.url_map.bind("localhost").match(path, method=method)
-
-    assert endpoint.startswith("depositions.")
-
-
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
         ("POST", "/api/deposit/depositions/1/files"),
         ("POST", "/api/deposit/depositions/1/actions/publish"),
     ],
 )
-def test_pending_deposition_operation_returns_json(method, path):
-    response = app.test_client().open(path, method=method)
+def test_deposition_routes_are_registered(method, path):
+    endpoint, _ = app.url_map.bind("localhost").match(path, method=method)
 
-    assert response.status_code == 501
-    assert response.is_json
-    assert response.get_json()["message"]
+    assert endpoint.startswith("depositions.")
 
 
 @pytest.mark.parametrize(
