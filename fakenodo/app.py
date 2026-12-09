@@ -35,6 +35,17 @@ def list_depositions():
 
 
 @depositions.route("/<int:deposition_id>", methods=["GET", "DELETE"])
+def deposition_detail(deposition_id):
+    with records_lock:
+        record = records.get(deposition_id)
+        if record is None:
+            return jsonify(message="Deposition not found."), 404
+        if request.method == "DELETE":
+            del records[deposition_id]
+            return "", 204
+        return jsonify(record)
+
+
 @depositions.post("/<int:deposition_id>/files")
 @depositions.post("/<int:deposition_id>/actions/publish")
 def pending_operation(deposition_id=None):
