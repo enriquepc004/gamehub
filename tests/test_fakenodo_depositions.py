@@ -380,3 +380,97 @@ def test_concept_doi_survives_publication_and_metadata_edits(client):
     assert published_edit.get_json() == expected
     assert client.get(url).get_json() == expected
     assert client.get(DEPOSITIONS).get_json() == [expected]
+
+
+def create_published_deposition(client):
+    url = create_draft_with_files(client, "games.csv")
+    response = client.post(f"{url}/actions/publish")
+    assert response.status_code == 202
+    return url, response.get_json()
+
+
+def test_new_version_returns_link_to_an_independent_draft(client):
+    url, published = create_published_deposition(client)
+    create_published_deposition(client)
+
+    response = client.post(f"{url}/actions/newversion")
+
+    assert response.status_code == 201
+    draft_url = response.get_json()["links"]["latest_draft"]
+    assert response.get_json() == {**published, "links": {"latest_draft": draft_url}}
+    detail = client.get(draft_url)
+    assert detail.status_code == 200
+    draft = detail.get_json()
+    assert draft["id"] != published["id"]
+    assert draft["previous_version_id"] == published["id"]
+    assert draft["conceptdoi"] == published["conceptdoi"]
+    assert draft["metadata"] == published["metadata"]
+    assert draft["files"] == published["files"]
+    assert draft["submitted"] is False
+    assert "doi" not in draft
+
+    edit = client.put(draft_url, json={"metadata": {"title": "Second version"}})
+    upload = client.post(f"{draft_url}/files", data={"name": "reviews.csv", "file": (BytesIO(b"new"), "reviews.csv")})
+    assert edit.status_code == 200
+    assert upload.status_code == 201
+    edited = client.get(draft_url).get_json()
+    assert edited["metadata"] == {"title": "Second version"}
+    assert edited["files"] == [*published["files"], upload.get_json()]
+    assert client.get(url).get_json() == published
+
+
+def test_new_version_reuses_pending_draft_until_deleted(client):
+    url, _ = create_published_deposition(client)
+    action = f"{url}/actions/newversion"
+    initial = client.post(action)
+    assert initial.status_code == 201
+    draft_url = initial.get_json()["links"]["latest_draft"]
+    metadata = {"title": "Work in progress"}
+    assert client.put(draft_url, json={"metadata": metadata}).status_code == 200
+
+    repeated = client.post(action)
+
+    assert repeated.status_code == 201
+    assert repeated.get_json()["links"]["latest_draft"] == draft_url
+    assert client.get(draft_url).get_json()["metadata"] == metadata
+    assert len(client.get(DEPOSITIONS).get_json()) == 2
+    assert client.delete(draft_url).status_code == 204
+    recreated = client.post(action)
+    assert recreated.status_code == 201
+    replacement_url = recreated.get_json()["links"]["latest_draft"]
+    assert replacement_url != draft_url
+    assert client.get(draft_url).status_code == 404
+    assert client.get(replacement_url).status_code == 200
+    assert len(client.get(DEPOSITIONS).get_json()) == 2
+
+
+@pytest.mark.parametrize(("deposition_id", "status"), [(0, 404), (1, 400), (2, 404)])
+def test_new_version_rejects_missing_or_unpublished_origins(client, deposition_id, status):
+    draft = client.post(DEPOSITIONS, json={}).get_json()
+
+    response = client.post(f"{DEPOSITIONS}/{deposition_id}/actions/newversion")
+
+    assert response.status_code == status
+    assert response.get_json()["message"]
+    assert client.get(DEPOSITIONS).get_json() == [draft]
+
+
+def test_new_version_requires_the_latest_publication(client):
+    url, published = create_published_deposition(client)
+    created = client.post(f"{url}/actions/newversion")
+    assert created.status_code == 201
+    second_url = created.get_json()["links"]["latest_draft"]
+    upload = client.post(f"{second_url}/files", data={"name": "reviews.csv", "file": (BytesIO(b"new"), "reviews.csv")})
+    assert upload.status_code == 201
+    second_publication = client.post(f"{second_url}/actions/publish")
+    assert second_publication.status_code == 202
+
+    rejected = client.post(f"{url}/actions/newversion")
+
+    assert rejected.status_code == 409
+    assert rejected.get_json()["message"]
+    assert client.get(DEPOSITIONS).get_json() == [published, second_publication.get_json()]
+    third = client.post(f"{second_url}/actions/newversion")
+    assert third.status_code == 201
+    third_url = third.get_json()["links"]["latest_draft"]
+    assert client.get(third_url).get_json()["previous_version_id"] == second_publication.get_json()["id"]
