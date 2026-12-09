@@ -1,3 +1,6 @@
+import re
+from hashlib import sha256
+from io import BytesIO
 from itertools import count
 
 import pytest
@@ -161,3 +164,164 @@ def test_update_missing_deposition_returns_json_and_creates_nothing(client, miss
     assert response.status_code == 404
     assert response.get_json()["message"]
     assert client.get(DEPOSITIONS).get_json() == [draft]
+
+
+@pytest.mark.parametrize("size", [0, 65536, 65537], ids=["empty", "one-chunk", "two-chunks"])
+def test_upload_reports_size_and_checksum(client, size):
+    draft = client.post(DEPOSITIONS, json={}).get_json()
+    url = f"{DEPOSITIONS}/{draft['id']}"
+    content = b"x" * size
+
+    response = client.post(f"{url}/files", data={"name": "games.csv", "file": (BytesIO(content), "games.csv")})
+
+    assert response.status_code == 201
+    expected = {"filename": "games.csv", "filesize": size, "checksum": f"sha256:{sha256(content).hexdigest()}"}
+    assert response.get_json() == expected
+    assert client.get(url).get_json() == {**draft, "files": [expected]}
+
+
+def test_multiple_uploads_are_associated_with_the_target_draft(client):
+    draft = client.post(DEPOSITIONS, json={}).get_json()
+    other = client.post(DEPOSITIONS, json={}).get_json()
+    url = f"{DEPOSITIONS}/{draft['id']}"
+    uploaded = []
+    for filename in ("games.csv", "reviews.csv"):
+        response = client.post(f"{url}/files", data={"name": filename, "file": (BytesIO(b"data"), filename)})
+        assert response.status_code == 201
+        assert response.get_json()["filename"] == filename
+        uploaded.append(response.get_json())
+
+    assert client.get(url).get_json()["files"] == uploaded
+    assert client.get(f"{DEPOSITIONS}/{other['id']}").get_json() == other
+
+
+@pytest.mark.parametrize(
+    ("name", "filename"),
+    [(None, "games.csv"), ("   ", "games.csv"), ("games.csv", None), ("games.csv", "")],
+    ids=["missing-name", "blank-name", "missing-file", "empty-filename"],
+)
+def test_invalid_upload_keeps_the_draft_unchanged(client, name, filename):
+    draft = client.post(DEPOSITIONS, json={}).get_json()
+    url = f"{DEPOSITIONS}/{draft['id']}"
+    data = {}
+    if name is not None:
+        data["name"] = name
+    if filename is not None:
+        data["file"] = (BytesIO(b"data"), filename)
+
+    response = client.post(f"{url}/files", data=data, content_type="multipart/form-data")
+
+    assert response.status_code == 400
+    assert response.get_json()["message"]
+    assert client.get(url).get_json() == draft
+
+
+@pytest.mark.parametrize("missing_id", [0, 2])
+def test_upload_to_missing_deposition_returns_json_and_creates_nothing(client, missing_id):
+    draft = client.post(DEPOSITIONS, json={}).get_json()
+    data = {"name": "games.csv", "file": (BytesIO(b"data"), "games.csv")}
+
+    response = client.post(f"{DEPOSITIONS}/{missing_id}/files", data=data)
+
+    assert response.status_code == 404
+    assert response.get_json()["message"]
+    assert client.get(DEPOSITIONS).get_json() == [draft]
+
+
+def test_upload_to_published_deposition_is_rejected(client):
+    draft = client.post(DEPOSITIONS, json={}).get_json()
+    published = {**draft, "submitted": True}
+    fakenodo.records[draft["id"]] = published.copy()
+    url = f"{DEPOSITIONS}/{draft['id']}"
+    data = {"name": "games.csv", "file": (BytesIO(b"data"), "games.csv")}
+
+    response = client.post(f"{url}/files", data=data)
+
+    assert response.status_code == 403
+    assert response.get_json()["message"]
+    assert client.get(url).get_json() == published
+
+
+def create_draft_with_files(client, *filenames):
+    response = client.post(DEPOSITIONS, json={"metadata": {"title": "Steam games"}})
+    assert response.status_code == 201
+    url = f"{DEPOSITIONS}/{response.get_json()['id']}"
+    for filename in filenames:
+        upload = client.post(f"{url}/files", data={"name": filename, "file": (BytesIO(b"data"), filename)})
+        assert upload.status_code == 201
+    return url
+
+
+def test_publish_preserves_files_and_exposes_a_doi(client):
+    url = create_draft_with_files(client, "games.csv", "reviews.csv")
+    draft = client.get(url).get_json()
+
+    response = client.post(f"{url}/actions/publish")
+
+    assert response.status_code == 202
+    published = response.get_json()
+    doi = published["doi"]
+    assert re.fullmatch(r"10\.0000/fakenodo\.[0-9a-f]{32}", doi)
+    assert published == {**draft, "submitted": True, "doi": doi}
+    assert client.get(url).get_json() == published
+    assert client.get(DEPOSITIONS).get_json() == [published]
+
+
+def test_distinct_depositions_receive_distinct_dois(client):
+    first_url = create_draft_with_files(client, "games.csv")
+    second_url = create_draft_with_files(client, "games.csv")
+
+    first = client.post(f"{first_url}/actions/publish")
+    second = client.post(f"{second_url}/actions/publish")
+
+    assert first.status_code == second.status_code == 202
+    assert first.get_json()["doi"] != second.get_json()["doi"]
+
+
+def test_editing_published_metadata_preserves_doi_and_files(client):
+    url = create_draft_with_files(client, "games.csv")
+    publication = client.post(f"{url}/actions/publish")
+    assert publication.status_code == 202
+    metadata = {"title": "Updated"}
+
+    response = client.put(url, json={"metadata": metadata})
+
+    assert response.status_code == 200
+    expected = {**publication.get_json(), "metadata": metadata}
+    assert response.get_json() == expected
+    assert client.get(url).get_json() == expected
+
+
+def test_publish_without_files_keeps_deposition_in_draft(client):
+    draft = client.post(DEPOSITIONS, json={}).get_json()
+    url = f"{DEPOSITIONS}/{draft['id']}"
+
+    response = client.post(f"{url}/actions/publish")
+
+    assert response.status_code == 400
+    assert response.get_json()["message"]
+    assert client.get(url).get_json() == draft
+
+
+@pytest.mark.parametrize("missing_id", [0, 2])
+def test_publish_missing_deposition_returns_json_and_creates_nothing(client, missing_id):
+    url = create_draft_with_files(client, "games.csv")
+    draft = client.get(url).get_json()
+
+    response = client.post(f"{DEPOSITIONS}/{missing_id}/actions/publish")
+
+    assert response.status_code == 404
+    assert response.get_json()["message"]
+    assert client.get(DEPOSITIONS).get_json() == [draft]
+
+
+def test_repeated_publication_preserves_the_original_doi(client):
+    url = create_draft_with_files(client, "games.csv")
+    initial = client.post(f"{url}/actions/publish")
+    assert initial.status_code == 202
+
+    response = client.post(f"{url}/actions/publish")
+
+    assert response.status_code == 409
+    assert response.get_json()["message"]
+    assert client.get(url).get_json() == initial.get_json()

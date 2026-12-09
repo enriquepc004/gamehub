@@ -1,5 +1,7 @@
+from hashlib import sha256
 from itertools import count
 from threading import Lock
+from uuid import uuid4
 
 from flask import Blueprint, Flask, jsonify, request
 
@@ -23,7 +25,7 @@ def create_deposition():
 
     with records_lock:
         deposition_id = next(deposition_ids)
-        record = {"id": deposition_id, "metadata": payload.get("metadata", {}), "submitted": False}
+        record = {"id": deposition_id, "metadata": payload.get("metadata", {}), "submitted": False, "files": []}
         records[deposition_id] = record
     return jsonify(record), 201
 
@@ -61,9 +63,42 @@ def update_deposition_metadata(deposition_id):
 
 
 @depositions.post("/<int:deposition_id>/files")
+def upload_deposition_file(deposition_id):
+    uploaded_file = request.files.get("file")
+    filename = request.form.get("name", "").strip()
+    if uploaded_file is None or not uploaded_file.filename or not filename:
+        return jsonify(message="Expected a multipart upload with name and file fields."), 400
+
+    checksum = sha256()
+    filesize = 0
+    for chunk in iter(lambda: uploaded_file.stream.read(64 * 1024), b""):
+        checksum.update(chunk)
+        filesize += len(chunk)
+    file_record = {"filename": filename, "filesize": filesize, "checksum": f"sha256:{checksum.hexdigest()}"}
+
+    with records_lock:
+        record = records.get(deposition_id)
+        if record is None:
+            return jsonify(message="Deposition not found."), 404
+        if record["submitted"]:
+            return jsonify(message="Cannot upload files to a published deposition."), 403
+        record["files"].append(file_record)
+        return jsonify(file_record), 201
+
+
 @depositions.post("/<int:deposition_id>/actions/publish")
-def pending_operation(deposition_id=None):
-    return jsonify(message="This deposition operation is not implemented yet."), 501
+def publish_deposition(deposition_id):
+    with records_lock:
+        record = records.get(deposition_id)
+        if record is None:
+            return jsonify(message="Deposition not found."), 404
+        if record["submitted"]:
+            return jsonify(message="Deposition is already published."), 409
+        if not record["files"]:
+            return jsonify(message="Cannot publish a deposition without files."), 400
+
+        record.update(submitted=True, doi=f"10.0000/fakenodo.{uuid4().hex}")
+        return jsonify(record), 202
 
 
 app.register_blueprint(depositions)
