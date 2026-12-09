@@ -1,6 +1,7 @@
 from hashlib import sha256
 from itertools import count
 from threading import Lock
+from uuid import uuid4
 
 from flask import Blueprint, Flask, jsonify, request
 
@@ -86,8 +87,18 @@ def upload_deposition_file(deposition_id):
 
 
 @depositions.post("/<int:deposition_id>/actions/publish")
-def pending_operation(deposition_id=None):
-    return jsonify(message="This deposition operation is not implemented yet."), 501
+def publish_deposition(deposition_id):
+    with records_lock:
+        record = records.get(deposition_id)
+        if record is None:
+            return jsonify(message="Deposition not found."), 404
+        if record["submitted"]:
+            return jsonify(message="Deposition is already published."), 409
+        if not record["files"]:
+            return jsonify(message="Cannot publish a deposition without files."), 400
+
+        record.update(submitted=True, doi=f"10.0000/fakenodo.{uuid4().hex}")
+        return jsonify(record), 202
 
 
 app.register_blueprint(depositions)
