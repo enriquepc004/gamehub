@@ -91,8 +91,14 @@ def upload_deposition_file(deposition_id):
             return jsonify(message="Deposition not found."), 404
         if record["submitted"]:
             return jsonify(message="Cannot upload files to a published deposition."), 403
+        if "previous_version_id" in record:
+            record["files"] = [file for file in record["files"] if file["filename"] != filename]
         record["files"].append(file_record)
         return jsonify(file_record), 201
+
+
+def file_fingerprints(files):
+    return sorted((file["filename"], file["checksum"]) for file in files)
 
 
 @depositions.post("/<int:deposition_id>/actions/publish")
@@ -105,6 +111,11 @@ def publish_deposition(deposition_id):
             return jsonify(message="Deposition is already published."), 409
         if not record["files"]:
             return jsonify(message="Cannot publish a deposition without files."), 400
+
+        if "previous_version_id" in record:
+            previous = records[record["previous_version_id"]]
+            if file_fingerprints(record["files"]) == file_fingerprints(previous["files"]):
+                return jsonify(message="A new version requires new or modified files."), 409
 
         record.update(submitted=True, doi=f"10.0000/fakenodo.{uuid4().hex}")
         return jsonify(record), 202
