@@ -474,3 +474,64 @@ def test_new_version_requires_the_latest_publication(client):
     assert third.status_code == 201
     third_url = third.get_json()["links"]["latest_draft"]
     assert client.get(third_url).get_json()["previous_version_id"] == second_publication.get_json()["id"]
+
+
+@pytest.mark.parametrize(
+    ("filename", "content", "replaces_file"),
+    [("games.csv", b"edit", True), ("reviews.csv", b"data", False)],
+    ids=["replace-same-size", "add-same-content"],
+)
+def test_publishing_changed_files_assigns_a_new_version_doi(client, filename, content, replaces_file):
+    original_url, original = create_published_deposition(client)
+    created = client.post(f"{original_url}/actions/newversion")
+    assert created.status_code == 201
+    version_url = created.get_json()["links"]["latest_draft"]
+    upload = client.post(f"{version_url}/files", data={"name": filename, "file": (BytesIO(content), filename)})
+    assert upload.status_code == 201
+    expected_files = [] if replaces_file else original["files"].copy()
+    expected_files.append(upload.get_json())
+
+    response = client.post(f"{version_url}/actions/publish")
+
+    assert response.status_code == 202
+    published = response.get_json()
+    assert published["id"] != original["id"]
+    assert published["doi"] != original["doi"]
+    assert published["conceptdoi"] == original["conceptdoi"]
+    assert published["previous_version_id"] == original["id"]
+    assert published["submitted"] is True
+    assert published["files"] == expected_files
+    assert client.get(version_url).get_json() == published
+    assert client.get(original_url).get_json() == original
+    assert client.get(DEPOSITIONS).get_json() == [original, published]
+
+
+@pytest.mark.parametrize("reupload", [False, True], ids=["metadata-only", "identical-file-reupload"])
+def test_publishing_a_version_with_unchanged_files_keeps_it_in_draft(client, reupload):
+    original_url = create_draft_with_files(client, "games.csv", "reviews.csv")
+    publication = client.post(f"{original_url}/actions/publish")
+    assert publication.status_code == 202
+    original = publication.get_json()
+    created = client.post(f"{original_url}/actions/newversion")
+    assert created.status_code == 201
+    version_url = created.get_json()["links"]["latest_draft"]
+    metadata = {"title": "Metadata correction"}
+    assert client.put(version_url, json={"metadata": metadata}).status_code == 200
+    if reupload:
+        upload = client.post(
+            f"{version_url}/files", data={"name": "games.csv", "file": (BytesIO(b"data"), "games.csv")}
+        )
+        assert upload.status_code == 201
+    draft = client.get(version_url).get_json()
+
+    response = client.post(f"{version_url}/actions/publish")
+
+    assert response.status_code == 409
+    assert response.get_json()["message"]
+    assert draft["submitted"] is False
+    assert "doi" not in draft
+    assert client.get(version_url).get_json() == draft
+    assert client.get(original_url).get_json() == original
+    edited = client.put(original_url, json={"metadata": metadata})
+    assert edited.status_code == 200
+    assert edited.get_json() == {**original, "metadata": metadata}
