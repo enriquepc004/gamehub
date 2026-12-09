@@ -342,3 +342,41 @@ def test_deleting_a_published_deposition_preserves_the_record(client):
     assert detail.status_code == 200
     assert detail.get_json() == published
     assert client.get(DEPOSITIONS).get_json() == [published, draft]
+
+
+def test_independent_drafts_have_distinct_concept_dois(client):
+    first = client.post(DEPOSITIONS, json={"conceptdoi": "client-supplied"})
+    second = client.post(DEPOSITIONS, json={})
+
+    assert first.status_code == second.status_code == 201
+    first_concept = first.get_json()["conceptdoi"]
+    second_concept = second.get_json()["conceptdoi"]
+    pattern = r"10\.0000/fakenodo\.concept\.[0-9a-f]{32}"
+    assert re.fullmatch(pattern, first_concept)
+    assert re.fullmatch(pattern, second_concept)
+    assert first_concept != second_concept
+    assert "doi" not in first.get_json()
+    assert "doi" not in second.get_json()
+
+
+def test_concept_doi_survives_publication_and_metadata_edits(client):
+    url = create_draft_with_files(client, "games.csv")
+    concept_doi = client.get(url).get_json()["conceptdoi"]
+    payload = {"metadata": {"title": "Updated"}, "conceptdoi": "client-supplied"}
+
+    draft_edit = client.put(url, json=payload)
+    assert draft_edit.status_code == 200
+    assert draft_edit.get_json()["conceptdoi"] == concept_doi
+
+    publication = client.post(f"{url}/actions/publish")
+    assert publication.status_code == 202
+    published = publication.get_json()
+    assert published["conceptdoi"] == concept_doi
+    assert published["doi"] != concept_doi
+
+    published_edit = client.put(url, json={"metadata": {"title": "Final"}})
+    assert published_edit.status_code == 200
+    expected = {**published, "metadata": {"title": "Final"}}
+    assert published_edit.get_json() == expected
+    assert client.get(url).get_json() == expected
+    assert client.get(DEPOSITIONS).get_json() == [expected]
