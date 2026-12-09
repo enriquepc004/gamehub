@@ -344,8 +344,8 @@ def test_deleting_a_published_deposition_preserves_the_record(client):
     assert client.get(DEPOSITIONS).get_json() == [published, draft]
 
 
-def test_independent_drafts_have_distinct_concept_dois(client):
-    first = client.post(DEPOSITIONS, json={"conceptdoi": "client-supplied"})
+def test_independent_drafts_have_distinct_concept_identifiers(client):
+    first = client.post(DEPOSITIONS, json={"conceptdoi": "client-supplied", "conceptrecid": "123"})
     second = client.post(DEPOSITIONS, json={})
 
     assert first.status_code == second.status_code == 201
@@ -355,23 +355,32 @@ def test_independent_drafts_have_distinct_concept_dois(client):
     assert re.fullmatch(pattern, first_concept)
     assert re.fullmatch(pattern, second_concept)
     assert first_concept != second_concept
+    first_concept_id = first.get_json()["conceptrecid"]
+    second_concept_id = second.get_json()["conceptrecid"]
+    assert first_concept_id.isdecimal()
+    assert second_concept_id.isdecimal()
+    assert first_concept_id not in ("123", second_concept_id)
     assert "doi" not in first.get_json()
     assert "doi" not in second.get_json()
 
 
 def test_concept_doi_survives_publication_and_metadata_edits(client):
     url = create_draft_with_files(client, "games.csv")
-    concept_doi = client.get(url).get_json()["conceptdoi"]
-    payload = {"metadata": {"title": "Updated"}, "conceptdoi": "client-supplied"}
+    draft = client.get(url).get_json()
+    concept_doi = draft["conceptdoi"]
+    concept_id = draft["conceptrecid"]
+    payload = {"metadata": {"title": "Updated"}, "conceptdoi": "client-supplied", "conceptrecid": "123"}
 
     draft_edit = client.put(url, json=payload)
     assert draft_edit.status_code == 200
     assert draft_edit.get_json()["conceptdoi"] == concept_doi
+    assert draft_edit.get_json()["conceptrecid"] == concept_id
 
     publication = client.post(f"{url}/actions/publish")
     assert publication.status_code == 202
     published = publication.get_json()
     assert published["conceptdoi"] == concept_doi
+    assert published["conceptrecid"] == concept_id
     assert published["doi"] != concept_doi
 
     published_edit = client.put(url, json={"metadata": {"title": "Final"}})
@@ -404,6 +413,7 @@ def test_new_version_returns_link_to_an_independent_draft(client):
     assert draft["id"] != published["id"]
     assert draft["previous_version_id"] == published["id"]
     assert draft["conceptdoi"] == published["conceptdoi"]
+    assert draft["conceptrecid"] == published["conceptrecid"]
     assert draft["metadata"] == published["metadata"]
     assert draft["files"] == published["files"]
     assert draft["submitted"] is False
@@ -498,6 +508,7 @@ def test_publishing_changed_files_assigns_a_new_version_doi(client, filename, co
     assert published["id"] != original["id"]
     assert published["doi"] != original["doi"]
     assert published["conceptdoi"] == original["conceptdoi"]
+    assert published["conceptrecid"] == original["conceptrecid"]
     assert published["previous_version_id"] == original["id"]
     assert published["submitted"] is True
     assert published["files"] == expected_files
