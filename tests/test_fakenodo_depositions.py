@@ -104,3 +104,60 @@ def test_delete_removes_only_the_requested_draft(client):
     assert client.get(DEPOSITIONS).get_json() == [survivor]
     new_draft = client.post(DEPOSITIONS, json={}).get_json()
     assert new_draft["id"] not in (survivor["id"], removed["id"])
+
+
+@pytest.mark.parametrize("metadata", [{"title": "Updated"}, {}], ids=["replace", "clear"])
+def test_update_replaces_only_the_requested_drafts_metadata(client, metadata):
+    original = {"title": "Original", "description": "Old description"}
+    draft = client.post(DEPOSITIONS, json={"metadata": original}).get_json()
+    other = client.post(DEPOSITIONS, json={"metadata": {"title": "Other"}}).get_json()
+    url = f"{DEPOSITIONS}/{draft['id']}"
+
+    response = client.put(url, json={"metadata": metadata})
+
+    expected = {**draft, "metadata": metadata}
+    assert response.status_code == 200
+    assert response.get_json() == expected
+    assert client.get(url).get_json() == expected
+    assert {item["id"]: item for item in client.get(DEPOSITIONS).get_json()} == {
+        draft["id"]: expected,
+        other["id"]: other,
+    }
+
+
+def test_update_preserves_publication_status_and_doi(client):
+    draft = client.post(DEPOSITIONS, json={}).get_json()
+    deposition_id = draft["id"]
+    published = {**draft, "submitted": True, "doi": "10.0000/fake.1"}
+    fakenodo.records[deposition_id] = published.copy()
+    url = f"{DEPOSITIONS}/{deposition_id}"
+    metadata = {"title": "Updated"}
+
+    response = client.put(url, json={"metadata": metadata, "submitted": False, "doi": "ignored"})
+
+    assert response.status_code == 200
+    assert response.get_json() == {**published, "metadata": metadata}
+    assert client.get(url).get_json() == response.get_json()
+
+
+@pytest.mark.parametrize("body", [b"", b"{", b"null", b"[]", b"{}", b'{"metadata": null}', b'{"metadata": []}'])
+def test_invalid_update_preserves_existing_metadata(client, body):
+    draft = client.post(DEPOSITIONS, json={"metadata": {"title": "Original"}}).get_json()
+    url = f"{DEPOSITIONS}/{draft['id']}"
+
+    response = client.put(url, data=body, content_type="application/json")
+
+    assert response.status_code == 400
+    assert response.get_json()["message"]
+    assert client.get(url).get_json() == draft
+
+
+@pytest.mark.parametrize("missing_id", [0, 2])
+def test_update_missing_deposition_returns_json_and_creates_nothing(client, missing_id):
+    draft = client.post(DEPOSITIONS, json={}).get_json()
+
+    response = client.put(f"{DEPOSITIONS}/{missing_id}", json={"metadata": {"title": "Updated"}})
+
+    assert response.status_code == 404
+    assert response.get_json()["message"]
+    assert client.get(DEPOSITIONS).get_json() == [draft]
