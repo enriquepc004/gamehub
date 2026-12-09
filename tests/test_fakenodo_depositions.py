@@ -1,0 +1,68 @@
+from itertools import count
+
+import pytest
+
+from fakenodo import app as fakenodo
+
+pytestmark = pytest.mark.unit
+DEPOSITIONS = "/api/deposit/depositions"
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setattr(fakenodo, "records", {})
+    monkeypatch.setattr(fakenodo, "deposition_ids", count(1))
+    return fakenodo.app.test_client()
+
+
+def test_list_starts_empty(client):
+    response = client.get(DEPOSITIONS)
+
+    assert response.status_code == 200
+    assert response.get_json() == []
+
+
+@pytest.mark.parametrize("payload", [{}, {"metadata": {}}])
+def test_create_empty_draft(client, payload):
+    response = client.post(DEPOSITIONS, json=payload)
+
+    assert response.status_code == 201
+    draft = response.get_json()
+    assert isinstance(draft["id"], int) and draft["id"] > 0
+    assert draft["metadata"] == {}
+    assert draft["submitted"] is False
+    assert client.get(DEPOSITIONS).get_json() == [draft]
+
+
+def test_list_preserves_each_depositions_metadata(client):
+    expected = {}
+    for title in ("Steam games", "Steam reviews"):
+        metadata = {"title": title, "upload_type": "dataset", "creators": [{"name": "Jane Doe"}]}
+        response = client.post(DEPOSITIONS, json={"metadata": metadata})
+        assert response.status_code == 201
+        draft = response.get_json()
+        assert draft["metadata"] == metadata
+        assert draft["submitted"] is False
+        assert draft["id"] not in expected
+        expected[draft["id"]] = draft
+
+    listing = client.get(DEPOSITIONS)
+    assert listing.status_code == 200
+    drafts = listing.get_json()
+    assert len(drafts) == 2
+    assert {draft["id"]: draft for draft in drafts} == expected
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"", b"{", b"null", b"[]", b'{"metadata": null}', b'{"metadata": []}', b'{"metadata": "title"}'],
+    ids=["empty-body", "malformed-json", "null", "array", "null-metadata", "array-metadata", "string-metadata"],
+)
+def test_invalid_create_keeps_existing_draft(client, body):
+    existing = client.post(DEPOSITIONS, json={"metadata": {"title": "Original"}}).get_json()
+
+    response = client.post(DEPOSITIONS, data=body, content_type="application/json")
+
+    assert response.status_code == 400
+    assert response.get_json()["message"]
+    assert client.get(DEPOSITIONS).get_json() == [existing]
