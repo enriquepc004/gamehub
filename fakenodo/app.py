@@ -43,6 +43,8 @@ def deposition_detail(deposition_id):
         if record is None:
             return jsonify(message="Deposition not found."), 404
         if request.method == "DELETE":
+            if record["submitted"]:
+                return jsonify(message="Cannot delete a published deposition."), 403
             del records[deposition_id]
             return "", 204
         return jsonify(record)
