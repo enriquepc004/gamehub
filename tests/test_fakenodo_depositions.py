@@ -325,3 +325,20 @@ def test_repeated_publication_preserves_the_original_doi(client):
     assert response.status_code == 409
     assert response.get_json()["message"]
     assert client.get(url).get_json() == initial.get_json()
+
+
+def test_deleting_a_published_deposition_preserves_the_record(client):
+    url = create_draft_with_files(client, "games.csv", "reviews.csv")
+    publication = client.post(f"{url}/actions/publish")
+    assert publication.status_code == 202
+    published = publication.get_json()
+    draft = client.post(DEPOSITIONS, json={}).get_json()
+
+    response = client.delete(url)
+
+    assert response.status_code == 403
+    assert response.get_json()["message"]
+    detail = client.get(url)
+    assert detail.status_code == 200
+    assert detail.get_json() == published
+    assert client.get(DEPOSITIONS).get_json() == [published, draft]
