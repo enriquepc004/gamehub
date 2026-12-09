@@ -1,7 +1,13 @@
-from flask import Blueprint, Flask, jsonify
+from itertools import count
+from threading import Lock
+
+from flask import Blueprint, Flask, jsonify, request
 
 app = Flask(__name__)
 depositions = Blueprint("depositions", __name__, url_prefix="/api/deposit/depositions")
+records = {}
+deposition_ids = count(1)
+records_lock = Lock()
 
 
 @app.get("/health")
@@ -9,7 +15,25 @@ def health():
     return jsonify(status="ok")
 
 
-@depositions.route("", methods=["GET", "POST"])
+@depositions.post("")
+def create_deposition():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not isinstance(payload.get("metadata", {}), dict):
+        return jsonify(message="Expected a JSON object with optional metadata of type object."), 400
+
+    with records_lock:
+        deposition_id = next(deposition_ids)
+        record = {"id": deposition_id, "metadata": payload.get("metadata", {}), "submitted": False}
+        records[deposition_id] = record
+    return jsonify(record), 201
+
+
+@depositions.get("")
+def list_depositions():
+    with records_lock:
+        return jsonify(list(records.values()))
+
+
 @depositions.route("/<int:deposition_id>", methods=["GET", "DELETE"])
 @depositions.post("/<int:deposition_id>/files")
 @depositions.post("/<int:deposition_id>/actions/publish")
