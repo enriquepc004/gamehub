@@ -66,3 +66,41 @@ def test_invalid_create_keeps_existing_draft(client, body):
     assert response.status_code == 400
     assert response.get_json()["message"]
     assert client.get(DEPOSITIONS).get_json() == [existing]
+
+
+def test_retrieve_requested_draft(client):
+    client.post(DEPOSITIONS, json={"metadata": {"title": "First"}})
+    draft = client.post(DEPOSITIONS, json={"metadata": {"title": "Second"}}).get_json()
+
+    response = client.get(f"{DEPOSITIONS}/{draft['id']}")
+
+    assert response.status_code == 200
+    assert response.get_json() == draft
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+@pytest.mark.parametrize("missing_id", [0, 2])
+def test_missing_deposition_returns_json_and_preserves_existing_draft(client, method, missing_id):
+    existing = client.post(DEPOSITIONS, json={}).get_json()
+
+    response = client.open(f"{DEPOSITIONS}/{missing_id}", method=method)
+
+    assert response.status_code == 404
+    assert response.get_json()["message"]
+    assert client.get(DEPOSITIONS).get_json() == [existing]
+
+
+def test_delete_removes_only_the_requested_draft(client):
+    survivor = client.post(DEPOSITIONS, json={"metadata": {"title": "Keep"}}).get_json()
+    removed = client.post(DEPOSITIONS, json={"metadata": {"title": "Delete"}}).get_json()
+    url = f"{DEPOSITIONS}/{removed['id']}"
+
+    response = client.delete(url)
+
+    assert response.status_code == 204
+    assert response.data == b""
+    assert client.get(url).status_code == 404
+    assert client.delete(url).status_code == 404
+    assert client.get(DEPOSITIONS).get_json() == [survivor]
+    new_draft = client.post(DEPOSITIONS, json={}).get_json()
+    assert new_draft["id"] not in (survivor["id"], removed["id"])
