@@ -46,6 +46,20 @@ def deposition_detail(deposition_id):
         return jsonify(record)
 
 
+@depositions.put("/<int:deposition_id>")
+def update_deposition_metadata(deposition_id):
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not isinstance(payload.get("metadata"), dict):
+        return jsonify(message="Expected a JSON object with metadata of type object."), 400
+
+    with records_lock:
+        record = records.get(deposition_id)
+        if record is None:
+            return jsonify(message="Deposition not found."), 404
+        record["metadata"] = payload["metadata"]
+        return jsonify(record)
+
+
 @depositions.post("/<int:deposition_id>/files")
 @depositions.post("/<int:deposition_id>/actions/publish")
 def pending_operation(deposition_id=None):
