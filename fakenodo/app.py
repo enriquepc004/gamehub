@@ -25,7 +25,13 @@ def create_deposition():
 
     with records_lock:
         deposition_id = next(deposition_ids)
-        record = {"id": deposition_id, "metadata": payload.get("metadata", {}), "submitted": False, "files": []}
+        record = {
+            "id": deposition_id,
+            "metadata": payload.get("metadata", {}),
+            "submitted": False,
+            "files": [],
+            "conceptdoi": f"10.0000/fakenodo.concept.{uuid4().hex}",
+        }
         records[deposition_id] = record
     return jsonify(record), 201
 
