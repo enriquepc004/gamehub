@@ -33,13 +33,13 @@ def _signup(test_client, email="owner@example.com", password="ownerpass"):
         return UserRepository().get_by_email(email).id
 
 
-def _make_dataset(user_id, title="Sample dataset", doi=None, tags="tag1,tag2"):
+def _make_dataset(user_id, title="Sample dataset", doi=None, tags="tag1,tag2", deposition_id=7):
     meta = DSMetaDataRepository().create(
         title=title,
         description=f"Description for {title}",
         publication_type=PublicationType.DATA_MANAGEMENT_PLAN,
         dataset_doi=doi,
-        deposition_id=7,
+        deposition_id=deposition_id,
         tags=tags,
     )
     return DataSetRepository().create(
@@ -84,7 +84,8 @@ def test_list_dataset_shows_only_the_logged_in_users_datasets(test_client):
     assert "Somebody elses dataset" not in body
 
 
-def test_unsynchronized_dataset_page_renders_for_its_owner(test_client):
+def test_unsynchronized_dataset_page_renders_for_its_owner(test_client, monkeypatch):
+    monkeypatch.setenv("ZENODO_API_URL", "http://fakenodo:5000/api/deposit/depositions")
     user_id = _signup(test_client)
     with test_client.application.app_context():
         dataset_id = _make_dataset(user_id, title="Work in progress").id
@@ -96,6 +97,7 @@ def test_unsynchronized_dataset_page_renders_for_its_owner(test_client):
     assert "Work in progress" in body
     assert "Data Management Plan" in body
     assert "dataset-badge-heading" not in body
+    assert "Zenodo record" not in body
 
 
 def test_unsynchronized_dataset_page_404s_once_the_dataset_has_a_doi(test_client):
@@ -117,6 +119,46 @@ def test_doi_landing_page_renders_the_dataset_and_sets_a_view_cookie(test_client
     assert response.status_code == 200
     assert "Findable dataset" in body
     assert "view_cookie" in response.headers.get("Set-Cookie", "")
+
+
+@pytest.mark.parametrize(
+    ("api_url", "expected_link"),
+    [
+        ("http://fakenodo:5000/api/deposit/depositions", "/fakenodo/records/7"),
+        ("https://sandbox.zenodo.org/api/deposit/depositions", "https://sandbox.zenodo.org/records/7"),
+        ("https://zenodo.org/api/deposit/depositions", "https://zenodo.org/records/7"),
+    ],
+    ids=["fakenodo", "sandbox", "production"],
+)
+def test_doi_landing_page_links_to_the_configured_record(test_client, monkeypatch, api_url, expected_link):
+    monkeypatch.setenv("ZENODO_API_URL", api_url)
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        _make_dataset(user_id, doi="10.1234/record-link")
+
+    response = test_client.get("/doi/10.1234/record-link/")
+
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert "Zenodo record" in body
+    assert f'href="{expected_link}"' in body
+
+
+@pytest.mark.parametrize(
+    ("api_url", "deposition_id"),
+    [("http://fakenodo:5000/api/deposit/depositions", None), ("", 7)],
+    ids=["missing-deposition-id", "invalid-api-url"],
+)
+def test_doi_landing_page_hides_unavailable_record_links(test_client, monkeypatch, api_url, deposition_id):
+    monkeypatch.setenv("ZENODO_API_URL", api_url)
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        _make_dataset(user_id, doi="10.1234/record-link", deposition_id=deposition_id)
+
+    response = test_client.get("/doi/10.1234/record-link/")
+
+    assert response.status_code == 200
+    assert "Zenodo record" not in response.get_data(as_text=True)
 
 
 def test_doi_landing_page_renders_a_dataset_without_tags(test_client):
