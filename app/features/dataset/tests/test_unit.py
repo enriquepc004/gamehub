@@ -74,7 +74,7 @@ def test_get_zenodo_url_is_none_without_a_deposition_id():
 
 def test_get_zenodo_url_points_at_the_deposition_record(monkeypatch):
     monkeypatch.setenv("ZENODO_API_URL", "https://zenodo.org/api/deposit/depositions")
-    dataset = SimpleNamespace(ds_meta_data=SimpleNamespace(deposition_id=42, dataset_doi="10.1234/dataset1"))
+    dataset = SimpleNamespace(ds_meta_data=SimpleNamespace(deposition_id=42, dataset_doi="10.5281/zenodo.42"))
 
     assert DataSet.get_zenodo_url(dataset) == "https://zenodo.org/records/42"
 

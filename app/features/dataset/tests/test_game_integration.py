@@ -1,6 +1,7 @@
 """HTTP integration tests for the GameHub dataset routes."""
 
 import io
+from types import SimpleNamespace
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
@@ -18,6 +19,7 @@ from app.features.dataset.models import (
     GameDatasetFile,
     PublicationType,
 )
+from app.features.profile.models import UserProfile
 
 pytestmark = pytest.mark.integration
 
@@ -25,6 +27,7 @@ pytestmark = pytest.mark.integration
 def _make_game_dataset(test_app, doi="10.1234/steam", file_names=("games.csv",)):
     with test_app.app_context():
         owner = User(email="owner@example.com", password="secret")
+        owner.profile = UserProfile(name="Jane", surname="Uploader")
         db.session.add(owner)
         db.session.flush()
         dataset = GameDataset(
@@ -61,6 +64,54 @@ def test_download_game_dataset_zips_its_csv_files(test_client, monkeypatch, tmp_
             f"game_dataset_{dataset_id}/b.csv",
         ]
         assert archive.read(f"game_dataset_{dataset_id}/a.csv") == b"app_id,name\n1,A\n"
+
+
+def test_game_dataset_downloads_the_selected_csv(test_client, monkeypatch, tmp_path):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    dataset_id, owner_id = _make_game_dataset(test_client.application, file_names=("a.csv", "b.csv"))
+    folder = tmp_path / "uploads" / f"user_{owner_id}" / f"game_dataset_{dataset_id}"
+    folder.mkdir(parents=True)
+    (folder / "a.csv").write_bytes(b"app_id,name\n1,A\n")
+    (folder / "b.csv").write_bytes(b"app_id,name\n2,B\n")
+    page = BeautifulSoup(test_client.get("/doi/10.1234/steam/").data, "html.parser")
+    link = page.find("a", attrs={"aria-label": "Download b.csv"})
+
+    response = test_client.get(link["href"])
+
+    assert response.status_code == 200
+    assert response.mimetype == "text/csv"
+    assert "attachment; filename=b.csv" in response.headers["Content-Disposition"]
+    assert response.data == b"app_id,name\n2,B\n"
+    assert test_client.get(f"/dataset/game/download/{dataset_id}/files/99999").status_code == 404
+
+
+def test_private_game_dataset_downloads_are_hidden_from_anonymous_visitors(test_client):
+    dataset_id, _ = _make_game_dataset(test_client.application, doi=None)
+    with test_client.application.app_context():
+        file_id = GameDatasetFile.query.filter_by(game_dataset_id=dataset_id).one().id
+
+    assert test_client.get(f"/dataset/game/download/{dataset_id}/files/{file_id}").status_code == 404
+    assert test_client.get(f"/dataset/game/download/{dataset_id}").status_code == 404
+
+
+@pytest.mark.parametrize("record_status", [200, 404])
+def test_game_dataset_shows_only_available_fakenodo_records(test_client, monkeypatch, record_status):
+    monkeypatch.setenv("ZENODO_API_URL", "http://fakenodo:5000/api/deposit/depositions")
+    doi = "10.0000/fakenodo.steam"
+    dataset_id, _ = _make_game_dataset(test_client.application, doi=doi)
+    with test_client.application.app_context():
+        db.session.get(GameDataset, dataset_id).ds_meta_data.deposition_id = 4
+        db.session.commit()
+
+    def check_record(url, **kwargs):
+        assert url == "http://fakenodo:5000/records/4?doi=10.0000%2Ffakenodo.steam"
+        return SimpleNamespace(status_code=record_status)
+
+    monkeypatch.setattr("app.features.zenodo.configuration.requests.head", check_record)
+    page = BeautifulSoup(test_client.get(f"/doi/{doi}/").data, "html.parser")
+    has_record = record_status == 200
+    assert ("Fakenodo record" in page.get_text()) == has_record
+    assert bool(page.find("a", href="/fakenodo/records/4?doi=10.0000%2Ffakenodo.steam")) == has_record
 
 
 def test_download_game_dataset_returns_404_for_an_unknown_dataset(test_client):
@@ -108,6 +159,8 @@ def test_doi_page_shows_a_game_dataset(test_client):
     page = response.get_data(as_text=True)
     assert "Steam games" in page
     assert "GameHub" in page
+    assert "Uploaded by" in page
+    assert "Uploader, Jane" in page
     assert "a.csv" in page and "b.csv" in page
     assert f"/dataset/game/download/{dataset_id}" in page
 

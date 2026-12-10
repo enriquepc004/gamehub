@@ -66,7 +66,8 @@ def test_game_dataset_to_dict_describes_it_like_a_uvl_dataset(test_app, clean_da
             data = dataset.to_dict()
             assert data["zenodo"] is None
             dataset.ds_meta_data.deposition_id = 7
-            assert dataset.to_dict()["zenodo"] == "/fakenodo/records/7"
+            dataset.ds_meta_data.dataset_doi = "10.0000/fakenodo.steam"
+            assert dataset.to_dict()["zenodo"] == "/fakenodo/records/7?doi=10.0000%2Ffakenodo.steam"
 
         assert data["dataset_type"] == "gamehub"
         assert data["title"] == "Steam games"
