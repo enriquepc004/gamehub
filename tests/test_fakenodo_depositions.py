@@ -546,3 +546,45 @@ def test_publishing_a_version_with_unchanged_files_keeps_it_in_draft(client, reu
     edited = client.put(original_url, json={"metadata": metadata})
     assert edited.status_code == 200
     assert edited.get_json() == {**original, "metadata": metadata}
+
+
+def test_public_record_returns_the_published_deposition(client):
+    _, published = create_published_deposition(client)
+
+    response = client.get(f"/records/{published['id']}")
+
+    assert response.status_code == 200
+    assert response.get_json() == published
+
+
+def test_public_record_hides_initial_and_version_drafts(client):
+    deposition_url = create_draft_with_files(client, "games.csv")
+    deposition_id = client.get(deposition_url).get_json()["id"]
+    record_url = f"/records/{deposition_id}"
+    missing = client.get("/records/0")
+
+    initial_draft = client.get(record_url)
+    assert initial_draft.status_code == missing.status_code == 404
+    assert initial_draft.get_json() == missing.get_json()
+
+    publication = client.post(f"{deposition_url}/actions/publish")
+    assert publication.status_code == 202
+    version = client.post(f"{deposition_url}/actions/newversion")
+    assert version.status_code == 201
+    draft = client.get(version.get_json()["links"]["latest_draft"]).get_json()
+
+    version_record = client.get(f"/records/{draft['id']}")
+    assert version_record.status_code == 404
+    assert version_record.get_json() == missing.get_json()
+    assert client.get(record_url).get_json() == publication.get_json()
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE"])
+def test_public_record_rejects_write_methods(client, method):
+    _, published = create_published_deposition(client)
+    record_url = f"/records/{published['id']}"
+
+    response = client.open(record_url, method=method)
+
+    assert response.status_code == 405
+    assert client.get(record_url).get_json() == published

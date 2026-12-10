@@ -18,6 +18,15 @@ def health():
     return jsonify(status="ok")
 
 
+@app.get("/records/<int:deposition_id>")
+def public_record(deposition_id):
+    with records_lock:
+        record = records.get(deposition_id)
+        if record is None or not record["submitted"]:
+            return jsonify(message="Record not found."), 404
+        return jsonify(record)
+
+
 @depositions.post("")
 def create_deposition():
     payload = request.get_json(silent=True)

@@ -5,6 +5,7 @@ from flask import request
 from sqlalchemy import Enum as SQLAlchemyEnum
 
 from app import db
+from app.features.zenodo.configuration import get_zenodo_record_url
 
 
 class PublicationType(Enum):
@@ -64,6 +65,12 @@ class DSMetaData(db.Model):
     authors = db.relationship("Author", backref="ds_meta_data", lazy=True, cascade="all, delete")
 
 
+def _dataset_record_url(metadata: DSMetaData) -> str | None:
+    if metadata.dataset_doi and metadata.deposition_id:
+        return get_zenodo_record_url(metadata.deposition_id)
+    return None
+
+
 class DataSet(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
@@ -88,9 +95,7 @@ class DataSet(db.Model):
         return self.ds_meta_data.publication_type.name.replace("_", " ").title()
 
     def get_zenodo_url(self):
-        if self.ds_meta_data.dataset_doi and self.ds_meta_data.deposition_id:
-            return f"https://zenodo.org/record/{self.ds_meta_data.deposition_id}"
-        return None
+        return _dataset_record_url(self.ds_meta_data)
 
     def get_files_count(self):
         return sum(len(fm.files) for fm in self.feature_models)
@@ -216,9 +221,7 @@ class GameDataset(BaseDataset):
             "tags": meta.tags.split(",") if meta.tags else [],
             "url": self.get_uvlhub_doi(),
             "download": f'{request.host_url.rstrip("/")}/dataset/game/download/{self.id}',
-            "zenodo": (
-                f"https://zenodo.org/record/{meta.deposition_id}" if meta.dataset_doi and meta.deposition_id else None
-            ),
+            "zenodo": _dataset_record_url(meta),
             "files": [file.to_dict() for file in self.files],
             "files_count": len(self.files),
             "total_size_in_bytes": self.get_file_total_size(),

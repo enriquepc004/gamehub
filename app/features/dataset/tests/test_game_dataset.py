@@ -39,7 +39,8 @@ def test_game_dataset_persists_csv_files_and_metadata(test_app, clean_database, 
         assert all(file.game_dataset_id == dataset_id for file in stored.files)
 
 
-def test_game_dataset_to_dict_describes_it_like_a_uvl_dataset(test_app, clean_database):
+def test_game_dataset_to_dict_describes_it_like_a_uvl_dataset(test_app, clean_database, monkeypatch):
+    monkeypatch.setenv("ZENODO_API_URL", "http://fakenodo:5000/api/deposit/depositions")
     with test_app.app_context():
         owner = User(email="owner@example.com", password="secret")
         db.session.add(owner)
@@ -63,6 +64,9 @@ def test_game_dataset_to_dict_describes_it_like_a_uvl_dataset(test_app, clean_da
 
         with test_app.test_request_context():
             data = dataset.to_dict()
+            assert data["zenodo"] is None
+            dataset.ds_meta_data.deposition_id = 7
+            assert dataset.to_dict()["zenodo"] == "/fakenodo/records/7"
 
         assert data["dataset_type"] == "gamehub"
         assert data["title"] == "Steam games"
