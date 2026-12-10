@@ -193,6 +193,7 @@ class BaseDataset(db.Model):
 class GameDataset(BaseDataset):
     __tablename__ = "game_dataset"
 
+    user = db.relationship("User")
     files = db.relationship("GameDatasetFile", back_populates="game_dataset", cascade="all, delete-orphan")
 
     def get_file_total_size(self):

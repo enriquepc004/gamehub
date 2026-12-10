@@ -14,6 +14,7 @@
         <p class="text-muted mb-1">GameHub dataset</p>
         <h1>{{ dataset.ds_meta_data.title }}</h1>
         <p>{{ dataset.ds_meta_data.description }}</p>
+        {% include "dataset/_game_uploaded_by.html" %}
         {% if dataset.ds_meta_data.authors %}
         <p>Authors: {{ dataset.ds_meta_data.authors | map(attribute='name') | join(', ') }}</p>
         {% endif %}
