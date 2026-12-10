@@ -414,7 +414,9 @@ class GameDataSetService(BaseService):
             doi = zenodo.get_doi(deposition_id)
             if not doi:
                 raise ValueError("Zenodo did not return a DOI for the published deposition")
-            self.dsmetadata_repository.update(game_dataset.ds_meta_data_id, deposition_id=deposition_id, dataset_doi=doi)
+            self.dsmetadata_repository.update(
+                game_dataset.ds_meta_data_id, deposition_id=deposition_id, dataset_doi=doi
+            )
         except Exception:
             self.dsmetadata_repository.session.rollback()
             logger.exception("Could not synchronize GameHub dataset %s with Zenodo", dataset_id)

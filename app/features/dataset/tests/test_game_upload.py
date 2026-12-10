@@ -221,7 +221,9 @@ def test_game_dataset_is_created_with_multiple_csv_files(test_client, workdir, z
     ("failure", "posts", "doi_lookups"),
     [("creation", 1, 0), ("second-upload", 3, 0), ("publication", 4, 0), ("missing-doi", 4, 1)],
 )
-def test_failed_synchronization_keeps_game_dataset_local(test_client, workdir, zenodo_http, failure, posts, doi_lookups):
+def test_failed_synchronization_keeps_game_dataset_local(
+    test_client, workdir, zenodo_http, failure, posts, doi_lookups
+):
     user = _signup(test_client)
     _upload_csv(test_client, STEAM_CSV, "steam.csv")
     _upload_csv(test_client, INDIE_CSV, "indie.csv")
