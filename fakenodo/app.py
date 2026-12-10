@@ -20,9 +20,12 @@ def health():
 
 @app.get("/records/<int:deposition_id>")
 def public_record(deposition_id):
+    expected_doi = request.args.get("doi")
     with records_lock:
         record = records.get(deposition_id)
         if record is None or not record["submitted"]:
+            return jsonify(message="Record not found."), 404
+        if expected_doi is not None and record["doi"] != expected_doi:
             return jsonify(message="Record not found."), 404
         return jsonify(record)
 
