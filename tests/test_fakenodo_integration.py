@@ -11,6 +11,7 @@ from fakenodo import app as fakenodo
 
 pytestmark = pytest.mark.integration
 REQUEST_TIMEOUT = 5
+ORIGINAL_CSV = b"id,rating\n1,5\n"
 
 
 @pytest.fixture
@@ -183,3 +184,103 @@ def test_publication_rejects_more_files_and_republishing(fakenodo_api_url):
     assert upload.status_code == 403
     assert republish.status_code == 409
     assert requests.get(detail_url, timeout=REQUEST_TIMEOUT).json() == first_publish.json()
+
+
+def publish_original_csv(fakenodo_api_url):
+    detail_url, _ = create_draft(fakenodo_api_url)
+    assert upload_csv(detail_url, "games.csv", ORIGINAL_CSV).status_code == 201
+    response = requests.post(f"{detail_url}/actions/publish", timeout=REQUEST_TIMEOUT)
+    assert response.status_code == 202
+    return detail_url, response.json()
+
+
+def new_version_url(fakenodo_api_url, original_url):
+    response = requests.post(f"{original_url}/actions/newversion", timeout=REQUEST_TIMEOUT)
+    assert response.status_code == 201
+    url = response.json()["links"]["latest_draft"]
+    assert url.startswith(f"{fakenodo_api_url}/")
+    assert url != original_url
+    return url
+
+
+def test_editing_published_metadata_keeps_the_same_doi(fakenodo_api_url):
+    original_url, original = publish_original_csv(fakenodo_api_url)
+    metadata = {**original["metadata"], "title": "Corrected title"}
+
+    update = requests.put(original_url, json={"metadata": metadata}, timeout=REQUEST_TIMEOUT)
+
+    assert update.status_code == 200
+    expected = {**original, "metadata": metadata}
+    assert update.json() == expected
+    listing = requests.get(fakenodo_api_url, timeout=REQUEST_TIMEOUT)
+    assert listing.status_code == 200
+    assert listing.json() == [expected]
+
+
+@pytest.mark.parametrize(
+    ("filename", "content", "replaces_original"),
+    [("games.csv", b"id,rating\n1,4\n", True), ("reviews.csv", ORIGINAL_CSV, False)],
+    ids=["modify-same-size", "add-identical-content"],
+)
+def test_changed_files_get_a_new_doi_with_the_same_concept(fakenodo_api_url, filename, content, replaces_original):
+    original_url, original = publish_original_csv(fakenodo_api_url)
+    version_url = new_version_url(fakenodo_api_url, original_url)
+    response = requests.get(version_url, timeout=REQUEST_TIMEOUT)
+    assert response.status_code == 200
+    draft = response.json()
+    assert draft["id"] != original["id"]
+    assert draft["previous_version_id"] == original["id"]
+    assert draft["files"] == original["files"]
+    assert draft["metadata"] == original["metadata"]
+    assert draft["submitted"] is False
+    assert "doi" not in draft
+
+    upload = upload_csv(version_url, filename, content)
+    assert upload.status_code == 201
+    expected_files = [upload.json()] if replaces_original else [*original["files"], upload.json()]
+    response = requests.post(f"{version_url}/actions/publish", timeout=REQUEST_TIMEOUT)
+
+    assert response.status_code == 202
+    published = response.json()
+    assert re.fullmatch(r"10\.0000/fakenodo\.[0-9a-f]{32}", published["doi"])
+    assert published["doi"] != original["doi"]
+    assert published["conceptdoi"] == original["conceptdoi"]
+    assert published["conceptrecid"] == original["conceptrecid"]
+    assert published == {**draft, "files": expected_files, "submitted": True, "doi": published["doi"]}
+    assert requests.get(original_url, timeout=REQUEST_TIMEOUT).json() == original
+    assert requests.get(version_url, timeout=REQUEST_TIMEOUT).json() == published
+    assert requests.get(fakenodo_api_url, timeout=REQUEST_TIMEOUT).json() == [original, published]
+
+
+@pytest.mark.parametrize("reupload", [False, True], ids=["metadata-only", "identical-file"])
+def test_version_with_unchanged_files_stays_in_draft(fakenodo_api_url, reupload):
+    original_url, original = publish_original_csv(fakenodo_api_url)
+    version_url = new_version_url(fakenodo_api_url, original_url)
+    update = requests.put(version_url, json={"metadata": {"title": "Corrected title"}}, timeout=REQUEST_TIMEOUT)
+    assert update.status_code == 200
+    draft = update.json()
+    if reupload:
+        upload = upload_csv(version_url, "games.csv", ORIGINAL_CSV)
+        assert upload.status_code == 201
+        assert upload.json() == original["files"][0]
+
+    response = requests.post(f"{version_url}/actions/publish", timeout=REQUEST_TIMEOUT)
+
+    assert response.status_code == 409
+    assert response.json()["message"]
+    assert draft["submitted"] is False
+    assert "doi" not in draft
+    assert requests.get(version_url, timeout=REQUEST_TIMEOUT).json() == draft
+    assert requests.get(original_url, timeout=REQUEST_TIMEOUT).json() == original
+
+
+@pytest.mark.parametrize(("draft_exists", "status"), [(True, 400), (False, 404)], ids=["unpublished", "missing"])
+def test_new_version_requires_a_published_deposition(fakenodo_api_url, draft_exists, status):
+    detail_url, draft = create_draft(fakenodo_api_url)
+    target_url = detail_url if draft_exists else f"{fakenodo_api_url}/{draft['id'] + 1}"
+
+    response = requests.post(f"{target_url}/actions/newversion", timeout=REQUEST_TIMEOUT)
+
+    assert response.status_code == status
+    assert response.json()["message"]
+    assert requests.get(fakenodo_api_url, timeout=REQUEST_TIMEOUT).json() == [draft]
