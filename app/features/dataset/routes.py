@@ -22,9 +22,9 @@ from app import db
 from app.features.dataset import BADGE_CACHE_SECONDS, dataset_bp
 from app.features.dataset.badge import render_dataset_badge
 from app.features.dataset.forms import DataSetForm, GameDataSetForm
-from app.features.dataset.game_csv_preview import PREVIEW_COLUMNS, PREVIEW_LIMIT, read_game_csv_preview
+from app.features.dataset.game_csv_preview import PREVIEW_COLUMNS, PREVIEW_LIMIT, game_csv_path, read_game_csv_preview
 from app.features.dataset.game_csv_validator import GAMEHUB_COLUMNS, MANDATORY_COLUMNS
-from app.features.dataset.models import GameDataset
+from app.features.dataset.models import GameDataset, GameDatasetFile
 from app.features.dataset.services import (
     DataSetService,
     DOIMappingService,
@@ -174,11 +174,30 @@ def download_dataset(dataset_id):
     return _record_dataset_download(response, dataset_id)
 
 
+def _get_downloadable_game_dataset(dataset_id):
+    dataset = db.get_or_404(GameDataset, dataset_id)
+    if not dataset.ds_meta_data.dataset_doi and current_user.get_id() != str(dataset.user_id):
+        abort(404)
+    return dataset
+
+
 @dataset_bp.route("/dataset/game/download/<int:dataset_id>", methods=["GET"])
 def download_game_dataset(dataset_id):
-    dataset = db.get_or_404(GameDataset, dataset_id)
+    dataset = _get_downloadable_game_dataset(dataset_id)
     tmp_dir, zip_name = dataset_service.build_download_archive(dataset, f"game_dataset_{dataset.id}")
     response = send_from_directory(tmp_dir, zip_name, as_attachment=True, mimetype="application/zip")
+    return _record_dataset_download(response, dataset_id, is_game=True)
+
+
+@dataset_bp.route("/dataset/game/download/<int:dataset_id>/files/<int:file_id>", methods=["GET"])
+def download_game_dataset_file(dataset_id, file_id):
+    dataset = _get_downloadable_game_dataset(dataset_id)
+    file = GameDatasetFile.query.filter_by(id=file_id, game_dataset_id=dataset_id).first_or_404()
+    try:
+        path = game_csv_path(dataset, file)
+    except ValueError:
+        abort(404)
+    response = send_from_directory(path.parent.resolve(), path.name, as_attachment=True, mimetype="text/csv")
     return _record_dataset_download(response, dataset_id, is_game=True)
 
 

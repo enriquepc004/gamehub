@@ -18,13 +18,17 @@ PREVIEW_COLUMNS = (
 PREVIEW_LIMIT = 50
 
 
-def read_game_csv_preview(dataset, file):
+def game_csv_path(dataset, file):
     folder = Path(os.getenv("WORKING_DIR", "")) / "uploads" / f"user_{dataset.user_id}" / f"game_dataset_{dataset.id}"
     path = safe_join(str(folder), file.name)
     if path is None or Path(path).parent != folder:
         raise ValueError("Invalid CSV file name")
 
-    with open(path, encoding="utf-8-sig", newline="") as source:
+    return Path(path)
+
+
+def read_game_csv_preview(dataset, file):
+    with game_csv_path(dataset, file).open(encoding="utf-8-sig", newline="") as source:
         reader = csv.DictReader(source, strict=True)
         if reader.fieldnames:
             reader.fieldnames = [column.strip() for column in reader.fieldnames]
