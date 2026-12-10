@@ -308,7 +308,7 @@ def zenodo_client(fakenodo_api_url, monkeypatch, tmp_path):
 def test_gamehub_upload_publishes_to_fakenodo_without_credentials(test_client, zenodo_client):
     signup = test_client.post(
         "/signup/",
-        data={"email": "fakenodo@example.test", "password": "gamerpass", "name": "Gabe", "surname": "Gamer"},
+        data={"email": "fakenodo@example.com", "password": "gamerpass", "name": "Gabe", "surname": "Gamer"},
     )
     assert signup.status_code in (302, 303)
 
