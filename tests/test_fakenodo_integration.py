@@ -1,7 +1,9 @@
 import re
 from hashlib import sha256
+from io import BytesIO
 from itertools import count
 from threading import Thread
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -284,3 +286,113 @@ def test_new_version_requires_a_published_deposition(fakenodo_api_url, draft_exi
     assert response.status_code == status
     assert response.json()["message"]
     assert requests.get(fakenodo_api_url, timeout=REQUEST_TIMEOUT).json() == [draft]
+
+
+@pytest.fixture
+def zenodo_client(fakenodo_api_url, monkeypatch, tmp_path):
+    from app.features.zenodo.services import ZenodoService
+
+    monkeypatch.setenv("FLASK_ENV", "development")
+    monkeypatch.setenv("ZENODO_API_URL", fakenodo_api_url)
+    monkeypatch.delenv("ZENODO_ACCESS_TOKEN", raising=False)
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    client = ZenodoService()
+    assert client.ZENODO_API_URL == fakenodo_api_url
+    assert client.ZENODO_ACCESS_TOKEN is None
+    assert client.test_connection() is True
+    return client
+
+
+def test_gamehub_upload_publishes_to_fakenodo_without_credentials(test_client, zenodo_client):
+    signup = test_client.post(
+        "/signup/",
+        data={"email": "fakenodo@example.test", "password": "gamerpass", "name": "Gabe", "surname": "Gamer"},
+    )
+    assert signup.status_code in (302, 303)
+
+    header = b"app_id,name,release_date,price,windows,mac,linux,developers,genres\n"
+    csv_files = {
+        "steam.csv": header + b"730,Counter-Strike 2,2012-08-21,0,true,false,true,Valve,Action\n",
+        "indie.csv": header + b"105600,Terraria,2011-05-16,9.99,true,true,true,Re-Logic,Adventure\n",
+    }
+    for filename, content in csv_files.items():
+        response = test_client.post("/dataset/game/file/upload", data={"file": (BytesIO(content), filename)})
+        assert response.status_code == 200, response.get_json()
+        assert response.get_json()["filename"] == filename
+
+    response = test_client.post(
+        "/dataset/game/upload",
+        data={
+            "title": "Steam classics",
+            "desc": "Famous Steam games",
+            "publication_type": "none",
+            "tags": "steam, indie",
+            "csv_files-0": "steam.csv",
+            "csv_files-1": "indie.csv",
+        },
+    )
+    assert response.status_code == 200, response.get_json()
+    listing = requests.get(zenodo_client.ZENODO_API_URL, timeout=REQUEST_TIMEOUT)
+    assert listing.status_code == 200
+    (record,) = listing.json()
+    assert record["submitted"] is True
+    assert re.fullmatch(r"10\.0000/fakenodo\.[0-9a-f]{32}", record["doi"])
+    assert response.get_json()["redirect_url"] == f"/doi/{record['doi']}/"
+    assert test_client.get(response.get_json()["redirect_url"]).status_code == 200
+    assert record["metadata"] == {
+        "title": "Steam classics",
+        "description": "Famous Steam games",
+        "upload_type": "dataset",
+        "creators": [{"name": "Gamer, Gabe"}],
+        "keywords": ["steam", "indie", "uvlhub"],
+        "access_right": "open",
+        "license": "CC-BY-4.0",
+    }
+    assert {file["filename"]: (file["filesize"], file["checksum"]) for file in record["files"]} == {
+        name: (len(content), f"sha256:{sha256(content).hexdigest()}") for name, content in csv_files.items()
+    }
+
+
+def test_legacy_uvl_client_publishes_to_fakenodo_without_credentials(test_app, zenodo_client, tmp_path):
+    from splent_framework.configuration.configuration import uploads_folder_name
+
+    from app.features.dataset.models import Author, DataSet, DSMetaData, PublicationType
+    from app.features.featuremodel.models import FeatureModel, FMMetaData
+
+    filename = "sample.uvl"
+    content = b"features\n\tExample\n"
+    with test_app.app_context():
+        dataset = DataSet(
+            id=1,
+            ds_meta_data=DSMetaData(
+                title="UVL example",
+                description="Feature model example",
+                publication_type=PublicationType.NONE,
+                authors=[Author(name="Jane Doe")],
+            ),
+        )
+        feature_model = FeatureModel(fm_meta_data=FMMetaData(uvl_filename=filename))
+        owner = SimpleNamespace(id=1)
+        folder = tmp_path / uploads_folder_name() / f"user_{owner.id}" / f"dataset_{dataset.id}"
+        folder.mkdir(parents=True)
+        (folder / filename).write_bytes(content)
+
+        draft = zenodo_client.create_new_deposition(dataset)
+        assert draft["conceptrecid"]
+        deposition_id = draft["id"]
+        uploaded_file = zenodo_client.upload_file(dataset, deposition_id, feature_model, user=owner)
+        published = zenodo_client.publish_deposition(deposition_id)
+
+    assert uploaded_file == {
+        "filename": filename,
+        "filesize": len(content),
+        "checksum": f"sha256:{sha256(content).hexdigest()}",
+    }
+    assert published["submitted"] is True
+    assert published["metadata"] == draft["metadata"]
+    assert published["metadata"]["title"] == "UVL example"
+    assert published["files"] == [uploaded_file]
+    assert re.fullmatch(r"10\.0000/fakenodo\.[0-9a-f]{32}", published["doi"])
+    assert zenodo_client.get_doi(deposition_id) == published["doi"]
