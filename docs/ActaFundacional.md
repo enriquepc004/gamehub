@@ -3,7 +3,7 @@
 **Grupo:** 3
 **Nombre del proyecto:** GameHub
 **Asignatura:** Evolución y Gestión de la Configuración (EGC), curso 2026/2027
-**Versión vigente:** 2.0 (02/12/2026)
+**Versión vigente:** 2.2.0 (10/12/2026)
 
 ---
 
@@ -22,7 +22,8 @@
 | 1.5.1 | 22/11/2026 | Enrique Purcell | Corrección de los workflows que se van a usar. |
 | 1.5.2 | 27/11/2026 | Enrique Purcell | Nuevo subapartado sobre la gestión y clasificación de los issues (lección aprendida en el seguimiento). |
 | 2.0.0 | 02/12/2026 | Irene Rufián | Decisiones de la reunión 3 tras la baja de dos integrantes: nueva composición del equipo, redefinición de roles, reparto de work items, revisión del flujo de trabajo, ajuste de CI/CD, nuevos apartados sobre fakenodo y entorno de desarrollo, y corrección de erratas. |
-| 2.1.0 | 06/12/2026 | Irene Rufián | Decisiones de la reunión 04 y normas aprendidas durante el desarrollo. Corregida la tabla de work items y la referencia a la rotación de revisores. |
+| 2.1.0 | 06/12/2026 | Irene Rufián | Decisiones D-14 a D-16 de la reunión 04 y normas aprendidas durante el desarrollo: una rama por sub-issue, numeración y comprobación de migraciones, lista de revisión, nueva revisión si la rama cambia tras la aprobación, integración segura en `trunk`, documentación siempre por rama `docs/` y configuración inicial del entorno y variable `DOMAIN` en el despliegue. Corregida la tabla de work items y la referencia a la rotación de revisores. |
+| 2.2.0 | 10/12/2026 | Irene Rufián | Actualizado al estado final del proyecto: funcionamiento real de fakenodo en cada entorno (D-18), los siete workflows de GitHub Actions, despliegue en Render y arranque del entorno con fakenodo. Completados los cambios de la versión 2.1.0 que no se habían incorporado al documento. |
 
 ---
 
@@ -104,9 +105,18 @@ Cada fichero contiene los juegos que cumplen el filtro, ordenados por número de
 
 ### 2.3. Fakenodo
 
-Para no depender de Zenodo durante el desarrollo y en los tests, GameHub usa **fakenodo**, un servicio que simula la API de Zenodo. Responde a las mismas operaciones que usa la aplicación: crear una deposición, subir ficheros, publicarla y obtener el DOI. Los DOI que devuelve son ficticios. Fakenodo no intenta replicar Zenodo completo, solo lo que necesita GameHub.
+Para no depender de Zenodo durante el desarrollo y en los tests, GameHub usa **fakenodo**, un servicio aparte (carpeta `fakenodo/`) que simula la API de Zenodo (D-18). Responde a las operaciones que usa la aplicación: crear, consultar, editar y borrar deposiciones, subir ficheros, publicarlas y crear versiones nuevas. Los DOI que devuelve son ficticios (`10.0000/fakenodo.…`) y todas las versiones de una deposición comparten un *concept DOI*. Los datos se guardan en memoria, así que se pierden al reiniciar el servicio. Fakenodo no intenta replicar Zenodo completo, solo lo que necesita GameHub.
 
-El servicio que se usa (Zenodo o fakenodo) se elige mediante configuración, con variables de entorno. Los entornos de desarrollo y de pruebas usan fakenodo por defecto.
+El servicio que se usa se elige con la variable de entorno `ZENODO_API_URL`:
+
+| Entorno | Servicio |
+|---|---|
+| Docker de desarrollo (`docker-compose.dev.yml`) | fakenodo, en su propio contenedor. nginx publica sus registros en `/fakenodo/records/<id>`. |
+| Local con `flask run` | El sandbox de Zenodo, salvo que se arranque fakenodo aparte y se indique su dirección en `ZENODO_API_URL`. |
+| Tests | Los tests de `app/features` simulan las respuestas HTTP. Los de `tests/test_fakenodo_*.py` prueban fakenodo directamente y, en los de integración, lo arrancan como servidor HTTP real. |
+| Producción (Render) | No hay fakenodo. Sin token de Zenodo, los datasets nuevos se guardan sin DOI y la aplicación lo avisa. |
+
+Los enlaces al registro de cada dataset se construyen a partir de la misma configuración.
 
 ---
 
@@ -123,13 +133,15 @@ Además, cada integrante anota en el diario del equipo las decisiones que toma.
 
 ### 3.1. Reparto de work items
 
-| Work item | Dificultad | Responsable | Estado del alcance |
-|---|---|---|---|
-| WI newdataset (GameHub, datasets CSV) | Obligatorio | Javier Muriel | 
-| WI fakenodo | Obligatorio | Javier Muriel | 
-| #200 Two-factor authentication (2FA) | H | Irene Rufián | 
-| #202 Active session management | H | Enrique Purcell | 
-| #213 Embeddable badge | M | Enrique Purcell | 
+| Work item | Dificultad | Responsable |
+|---|---|---|
+| WI newdataset (GameHub, datasets CSV) | Obligatorio | Javier Muriel |
+| WI fakenodo | Obligatorio | Javier Muriel |
+| #200 Two-factor authentication (2FA) | H | Irene Rufián |
+| #202 Active session management | H | Enrique Purcell |
+| #213 Embeddable badge | M | Enrique Purcell |
+
+El estado de cada work item y de sus sub-issues se sigue en el GitHub Project del equipo.
 
 **Coordinación entre #200 y #202.** Los dos work items modifican el inicio de sesión y la cookie de "remember me". Antes de empezar, los responsables acuerdan en qué punto se crea la sesión en el servidor, que será después del segundo factor, y en qué orden se integran en trunk. El acuerdo se anota en ambos Issues.
 
@@ -225,16 +237,24 @@ Cada tarea pasa por estos estados del tablero Kanban:
    git merge origin/trunk
    ```
    Después se comprueba que los tests y los linters pasan en local y que la CI de la rama está en verde.
-6. **Revisión.** La tarea pasa a *In review*. El responsable menciona al revisor que le toca por rotación (apartado 3.1) en un comentario del Issue, indicando el nombre de la rama. WhatsApp se usa solo como aviso adicional. El revisor tiene 24 horas para responder.
+6. **Revisión.** La tarea pasa a *In review*. El responsable pide la revisión a otro integrante mencionándolo en un comentario del Issue, con el nombre de la rama y cómo ha comprobado los criterios de aceptación. WhatsApp se usa solo como aviso adicional. El revisor tiene 24 horas para responder. Para revisar, el revisor:
+   - lee todo el código de la rama (`git diff origin/trunk...HEAD`) y comprueba que lo entiende;
+   - comprueba que se cumplen todos los criterios de aceptación;
+   - ejecuta los tests de todas las features (`python -m rosemary test`) y los linters;
+   - si la rama incluye una migración, la comprueba como indica el apartado 5.7;
+   - si hay cambios visibles en la web, arranca la aplicación y los prueba a mano;
+   - comprueba que los commits siguen el apartado 5.2 y que la rama está al día con `trunk`.
 7. **Resultado de la revisión.**
    - Si hay que hacer cambios, el revisor los explica en el Issue y la tarea vuelve a *In progress* (paso 4).
    - Si la revisión es satisfactoria, el revisor deja en el Issue un comentario de aprobación que indica el último commit revisado.
+   - Si la rama recibe commits nuevos después de la aprobación (por ejemplo, al traer cambios de `trunk` o al renumerar una migración), el responsable pide otra revisión de esos commits antes de integrar.
 8. **Integración.** El responsable integra la rama en `trunk`:
    ```bash
-   git switch trunk && git pull
-   git merge --no-ff feature/descripcion-corta -m "feat: <descripción> (#<issue>)"
+   git switch trunk
+   git pull && git merge --no-ff feature/descripcion-corta -m "feat: <descripción> (#<issue>)"
    git push origin trunk
    ```
+   El `&&` hace que, si `git pull` falla, no se ejecute el merge sobre un `trunk` desactualizado.
    Después comprueba que la CI de `trunk` está en verde. Si falla, se corrige en ese momento o se revierte la integración con `git revert -m 1 <commit>`.
 9. **Cierre.** Se cierra el Issue con un enlace al commit de integración, la tarjeta pasa a *Done* y se borra la rama, tanto en local como en el remoto.
 10. **Entrega.** Cuando el equipo acuerda en reunión que `trunk` está estable, el responsable de despliegue integra `trunk` en `main`, crea la etiqueta `vX.Y.Z` y publica la release en GitHub, lo que lanza `CD_dockerhub`.
@@ -247,6 +267,7 @@ Cada tarea pasa por estos estados del tablero Kanban:
 - Otro integrante la ha revisado y aprobado en el Issue.
 - El Issue está cerrado.
 - Si hacía falta, la documentación está actualizada.
+- Si la tarea incluye una migración, se ha comprobado como indica el apartado 5.7.
 
 ### 5.4. Uso de pull requests
 
@@ -258,6 +279,8 @@ Para integrar el trabajo en `trunk` no se usan pull requests como mecanismo habi
 - `main` solo recibe cambios desde `trunk`, cuando el equipo acuerda preparar una entrega estable.
 - Cada entrega en `main` lleva una etiqueta que identifica la versión.
 - Está prohibido el *force push* sobre `trunk` y sobre `main`.
+- La documentación (acta fundacional, diario del equipo, README…) sigue el mismo flujo que el código: rama `docs/`, revisión e integración en `trunk`. Nunca se sube directamente a `main`.
+- Si se sube por error un commit a `main`, no se reescribe el historial. El cambio se lleva a `trunk` con una rama de tarea y la incidencia se anota en el diario.
 
 ### 5.6. Gestión y clasificación de issues
 
@@ -282,47 +305,40 @@ El equipo organiza y sigue el trabajo con GitHub Issues y GitHub Projects. Cada 
 | P1 — Alta | Funcionalidades importantes o tareas de las que dependen otros integrantes. Van primero. |
 | P2 — Normal | Tareas necesarias sin bloqueos importantes, que se hacen según la planificación. |
 
----
-
 ### 5.7. Migraciones de base de datos
- 
+
 Las migraciones se numeran de forma correlativa (`001`, `002`, `003`…). En cada archivo, `revision` es su número y `down_revision` el de la migración anterior.
- 
+
 - Si dos ramas crean a la vez una migración con el mismo número, la rama que se integra primero en `trunk` conserva el número. La otra, al traer los cambios de `trunk`, renombra su archivo con `git mv`, actualiza `revision` y `down_revision` y pide otra revisión.
 - Antes de pedir la revisión, y el revisor antes de aprobar, se comprueba en local:
-```bash
-flask db upgrade
-flask db check            # debe indicar "No new upgrade operations detected."
-flask db downgrade <anterior>
-flask db upgrade
-```
+  ```bash
+  flask db upgrade
+  flask db check            # debe indicar "No new upgrade operations detected."
+  flask db downgrade <anterior>
+  flask db upgrade
+  ```
 - Al revisar ramas con migraciones distintas, se deshace la migración de una rama (`flask db downgrade <anterior>`) antes de cambiar a la otra, para que la base de datos local no quede en un estado mezclado.
- 
+
 ---
- 
 
 ## 6. CI/CD
 
-El equipo usa GitHub Actions y parte de los cinco workflows del repositorio original: tres de integración continua (CI) y dos de despliegue continuo (CD).
+El equipo usa GitHub Actions. Parte de los cinco workflows del repositorio original (D-05), a los que se han añadido `CI_unit` y `CI_e2e`: cinco de integración continua (CI) y dos de despliegue continuo (CD).
 
 ### 6.1. Integración continua (CI)
 
 - **`CI_commits`:** se ejecuta en cada push y en cada pull request. Comprueba que los mensajes de commit siguen la convención Conventional Commits.
 - **`CI_lint`:** se ejecuta en cada push y en cada pull request. Comprueba la calidad y el formato del código con Flake8, Black e isort.
-- **`CI_pytest`:** ejecuta las pruebas automatizadas. En la configuración original solo se lanzaba en `main`. Se ha cambiado para que se ejecute en **cualquier push**, de forma que también comprueba las ramas de tarea y `trunk`:
-
-  ```yaml
-  on:
-    push:
-      branches: ['**']
-    pull_request:
-      branches: [main, trunk]
-  ```
+- **`CI_unit`:** se ejecuta en cada push a cualquier rama y en los pull requests a `main` y `trunk`. Lanza los tests marcados como `unit` de `app/features/` y de `tests/`, incluidos los de fakenodo.
+- **`CI_pytest`:** se ejecuta en los push y pull requests a `main`. Comprueba las migraciones (`flask db check`) y ejecuta todos los tests de `app/features/` con una base de datos MariaDB. Su ejecución correcta en `main` es la que activa el despliegue. En las ramas de tarea y en `trunk`, los tests se comprueban con `CI_unit` en cada push y en local antes de pedir la revisión (apartado 5.3).
+- **`CI_e2e`:** cada noche y a mano (*Run workflow*). Levanta el entorno de Docker con Selenium y ejecuta los tests `integration` y `e2e` de `app/features/` y de `tests/`.
 
 ### 6.2. Despliegue continuo (CD)
 
 - **`CD_dockerhub`:** se ejecuta al publicar una release en GitHub. Construye la imagen Docker de la aplicación y la publica en Docker Hub.
-- **`CD_webhook`:** se activa cuando `CI_pytest` termina correctamente en `main` y pide el despliegue de la aplicación en el servidor configurado.
+- **`CD_webhook`:** se activa cuando `CI_pytest` termina correctamente tras un push a `main` y pide a Render que despliegue ese commit. Por eso, lo integrado en `trunk` solo llega a Render con una release en `main` (apartado 5.3, paso 10).
+
+El servidor de despliegue (Render) necesita sus propias variables de entorno, configuradas en su panel y no en el repositorio. En particular, `DOMAIN` debe contener el dominio público del servicio, sin `http://` ni barra final. Si falta, los enlaces a los datasets apuntan a `localhost` (D-16).
 
 ### 6.3. Normas
 
@@ -337,9 +353,24 @@ El equipo usa GitHub Actions y parte de los cinco workflows del repositorio orig
 
 Cada integrante tiene que poder levantar GameHub en su máquina, en local o en contenedor, porque en la defensa cada persona enseña su sistema instalado y funcionando.
 
-- El entorno de referencia es **Docker**. Los pasos de instalación y arranque se documentan en el README del repositorio.
+- El entorno de referencia es **Docker**. Los pasos de instalación y arranque se documentan en el README del repositorio. Para tener GameHub con fakenodo:
+  ```bash
+  cp .env.docker.example .env
+  docker compose -f docker/docker-compose.dev.yml up -d --build web nginx fakenodo
+  docker compose -f docker/docker-compose.dev.yml exec web rosemary db:seed --reset -y
+  ```
+  La aplicación queda en `http://localhost`.
+- En cada clon del repositorio se activan una vez los hooks de Git, que comprueban el formato de los commits antes de crearlos:
+  ```bash
+  git config --local core.hooksPath hooks
+  ```
+- Para trabajar fuera de Docker, desde la raíz del repositorio:
+  ```bash
+  export SPLENT_APP=app
+  python -m rosemary test   # con python -m, rosemary encuentra el paquete app
+  ```
 - El fichero `.env` de cada integrante no se sube al repositorio. En su lugar se mantiene un `.env.example` actualizado.
-- En desarrollo y en pruebas se usa fakenodo.
+- Qué servicio de Zenodo se usa en cada entorno se explica en el apartado 2.3.
 - Antes de la defensa, cada integrante comprueba que puede instalar el proyecto desde cero siguiendo el README.
 
 ---
@@ -390,16 +421,12 @@ Los avisos no se borran del diario. Si la persona cumple el plan de recuperació
 
 ## 9. Firmas y conformidad
 
-Con su firma, los integrantes del equipo declaran que han leído y revisado este documento y que están de acuerdo con los acuerdos establecidos, la distribución de roles y responsabilidades, el reparto de work items y las normas de funcionamiento que recoge.
+Los integrantes del equipo declaran que han leído y revisado este documento y que están de acuerdo con los acuerdos establecidos, la distribución de roles y responsabilidades, el reparto de work items y las normas de funcionamiento que recoge.
 
 También se comprometen a respetar y cumplir lo establecido en esta acta durante todo el proyecto. Cualquier cambio en los acuerdos debe consensuarse entre los miembros del equipo y quedar documentado.
 
 - **Fecha de aprobación de la versión 1:** 09/11/2026 (firmada por los cinco integrantes iniciales).
 - **Fecha de aprobación de la versión 2.0:** 02/12/2026
 - **Fecha de aprobación de la versión 2.1.0:** 06/12/2026 (reunión 04)
+- **Fecha de aprobación de la versión 2.2.0:** 10/12/2026 (reunión 05)
 
-| Integrante | Firma |
-|---|---|
-| Javier Muriel Salas | |
-| Irene Rufián Jiménez | |
-| Enrique Julio Purcell Cichy | |
