@@ -2,6 +2,7 @@
 
 import io
 import os
+from unittest.mock import Mock
 
 import pytest
 
@@ -10,6 +11,7 @@ from app.features.auth.repositories import UserRepository
 from app.features.dataset.game_csv_validator import GAMEHUB_COLUMNS
 from app.features.dataset.models import GameDataset
 from app.features.dataset.services import GameDataSetService
+from app.features.zenodo import services as zenodo_services
 
 pytestmark = pytest.mark.integration
 
@@ -23,6 +25,34 @@ INDIE_CSV = (
     "app_id,name,release_date,price,windows,mac,linux,developers,genres\n"
     "105600,Terraria,2011-05-16,9.99,true,true,true,Re-Logic,Adventure\n"
 ).encode()
+ZENODO_API_URL = "http://fakenodo:5000/api/deposit/depositions"
+DEPOSITION_ID = 42
+DATASET_DOI = "10.0000/fakenodo.games"
+
+
+@pytest.fixture(autouse=True)
+def zenodo_http(monkeypatch):
+    """Keep Zenodo HTTP calls inside this test module."""
+    monkeypatch.setenv("ZENODO_API_URL", ZENODO_API_URL)
+    monkeypatch.delenv("ZENODO_ACCESS_TOKEN", raising=False)
+    deposition_url = f"{ZENODO_API_URL}/{DEPOSITION_ID}"
+    post_responses = {
+        ZENODO_API_URL: (201, {"id": DEPOSITION_ID, "conceptrecid": "41"}),
+        f"{deposition_url}/files": (201, {}),
+        f"{deposition_url}/actions/publish": (202, {"submitted": True, "doi": DATASET_DOI}),
+    }
+
+    def post(url, **kwargs):
+        status, data = post_responses[url]
+        return Mock(status_code=status, json=lambda: data)
+
+    def get(url, **kwargs):
+        assert url == deposition_url
+        return Mock(status_code=200, json=lambda: {"doi": DATASET_DOI})
+
+    http = Mock(spec_set=["post", "get"], post=Mock(side_effect=post), get=Mock(side_effect=get))
+    monkeypatch.setattr(zenodo_services, "requests", http)
+    return http
 
 
 @pytest.fixture
