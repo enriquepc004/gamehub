@@ -137,6 +137,7 @@ class ZenodoService(BaseService):
 
         ds_metadata = dataset.ds_meta_data
         publication_type = ds_metadata.publication_type.value
+        keywords = [tag for part in (ds_metadata.tags or "").split(",") if (tag := part.strip())]
         logger.info("Dataset sending to Zenodo...")
         logger.info("Publication type...%s", publication_type)
 
@@ -153,7 +154,7 @@ class ZenodoService(BaseService):
                 }
                 for author in ds_metadata.authors
             ],
-            "keywords": ds_metadata.tags.split(", ") + ["uvlhub"] if ds_metadata.tags else ["uvlhub"],
+            "keywords": [*keywords, "uvlhub"],
             "access_right": "open",
             "license": "CC-BY-4.0",
         }
