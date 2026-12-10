@@ -174,19 +174,21 @@ class ZenodoService(BaseService):
         Args:
             deposition_id (int): The ID of the deposition in Zenodo.
             feature_model (FeatureModel): The FeatureModel object representing the feature model.
-            user (FeatureModel): The User object representing the file owner.
+            user: The owner, defaulting to the current user.
 
         Returns:
             dict: The response in JSON format with the details of the uploaded file.
         """
         uvl_filename = feature_model.fm_meta_data.uvl_filename
-        data = {"name": uvl_filename}
         user_id = current_user.id if user is None else user.id
         file_path = os.path.join(uploads_folder_name(), f"user_{str(user_id)}", f"dataset_{dataset.id}/", uvl_filename)
+        return self.upload_file_from_path(deposition_id, file_path, uvl_filename)
 
+    def upload_file_from_path(self, deposition_id: int, file_path: str, filename: str) -> dict:
+        """Upload a local file to a deposition using the supplied filename."""
         publish_url = f"{self.ZENODO_API_URL}/{deposition_id}/files"
         with open(file_path, "rb") as file:
-            response = requests.post(publish_url, params=self.params, data=data, files={"file": file})
+            response = requests.post(publish_url, params=self.params, data={"name": filename}, files={"file": file})
         if response.status_code != 201:
             error_message = f"Failed to upload files. Error details: {response.json()}"
             raise Exception(error_message)
