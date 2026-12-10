@@ -551,7 +551,11 @@ def test_publishing_a_version_with_unchanged_files_keeps_it_in_draft(client, reu
 def test_public_record_returns_the_published_deposition(client):
     _, published = create_published_deposition(client)
 
-    response = client.get(f"/records/{published['id']}")
+    record_url = f"/records/{published['id']}"
+    response = client.get(record_url, query_string={"doi": published["doi"]})
+    stale = client.get(record_url, query_string={"doi": "10.0000/fakenodo.old-publication"})
+
+    assert stale.status_code == 404
 
     assert response.status_code == 200
     assert response.get_json() == published

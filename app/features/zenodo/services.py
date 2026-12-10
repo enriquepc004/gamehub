@@ -8,7 +8,7 @@ from flask_login import current_user
 from splent_framework.configuration.configuration import uploads_folder_name
 from splent_framework.services.BaseService import BaseService
 
-from app.features.dataset.models import DataSet
+from app.features.dataset.models import DataSet, GameDataset
 from app.features.featuremodel.models import FeatureModel
 from app.features.zenodo.configuration import get_zenodo_api_url
 from app.features.zenodo.repositories import ZenodoRepository
@@ -124,37 +124,37 @@ class ZenodoService(BaseService):
             raise Exception("Failed to get depositions")
         return response.json()
 
-    def create_new_deposition(self, dataset: DataSet) -> dict:
+    def create_new_deposition(self, dataset: DataSet | GameDataset) -> dict:
         """
         Create a new deposition in Zenodo.
 
         Args:
-            dataset (DataSet): The DataSet object containing the metadata of the deposition.
+            dataset: The UVL or GameHub dataset containing the deposition metadata.
 
         Returns:
             dict: The response in JSON format with the details of the created deposition.
         """
 
+        ds_metadata = dataset.ds_meta_data
+        publication_type = ds_metadata.publication_type.value
+        keywords = [tag for part in (ds_metadata.tags or "").split(",") if (tag := part.strip())]
         logger.info("Dataset sending to Zenodo...")
-        logger.info(f"Publication type...{dataset.ds_meta_data.publication_type.value}")
+        logger.info("Publication type...%s", publication_type)
 
-        publication_type = dataset.ds_meta_data.publication_type.value
         metadata = {
-            "title": dataset.ds_meta_data.title,
+            "title": ds_metadata.title,
             "upload_type": "dataset" if publication_type == "none" else "publication",
             **({"publication_type": publication_type} if publication_type != "none" else {}),
-            "description": dataset.ds_meta_data.description,
+            "description": ds_metadata.description,
             "creators": [
                 {
                     "name": author.name,
                     **({"affiliation": author.affiliation} if author.affiliation else {}),
                     **({"orcid": author.orcid} if author.orcid else {}),
                 }
-                for author in dataset.ds_meta_data.authors
+                for author in ds_metadata.authors
             ],
-            "keywords": (
-                ["uvlhub"] if not dataset.ds_meta_data.tags else dataset.ds_meta_data.tags.split(", ") + ["uvlhub"]
-            ),
+            "keywords": [*keywords, "uvlhub"],
             "access_right": "open",
             "license": "CC-BY-4.0",
         }
@@ -174,19 +174,21 @@ class ZenodoService(BaseService):
         Args:
             deposition_id (int): The ID of the deposition in Zenodo.
             feature_model (FeatureModel): The FeatureModel object representing the feature model.
-            user (FeatureModel): The User object representing the file owner.
+            user: The owner, defaulting to the current user.
 
         Returns:
             dict: The response in JSON format with the details of the uploaded file.
         """
         uvl_filename = feature_model.fm_meta_data.uvl_filename
-        data = {"name": uvl_filename}
         user_id = current_user.id if user is None else user.id
         file_path = os.path.join(uploads_folder_name(), f"user_{str(user_id)}", f"dataset_{dataset.id}/", uvl_filename)
+        return self.upload_file_from_path(deposition_id, file_path, uvl_filename)
 
+    def upload_file_from_path(self, deposition_id: int, file_path: str, filename: str) -> dict:
+        """Upload a local file to a deposition using the supplied filename."""
         publish_url = f"{self.ZENODO_API_URL}/{deposition_id}/files"
         with open(file_path, "rb") as file:
-            response = requests.post(publish_url, params=self.params, data=data, files={"file": file})
+            response = requests.post(publish_url, params=self.params, data={"name": filename}, files={"file": file})
         if response.status_code != 201:
             error_message = f"Failed to upload files. Error details: {response.json()}"
             raise Exception(error_message)

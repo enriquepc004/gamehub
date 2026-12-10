@@ -108,17 +108,7 @@
                 </div>
                 {% endif %}
 
-                {% set record_url = dataset.get_zenodo_url() %}
-                {% if record_url %}
-                <div class="row mb-2">
-                    <div class="col-md-4 col-12">
-                        <span class="text-secondary">Zenodo record</span>
-                    </div>
-                    <div class="col-md-8 col-12">
-                        <a href="{{ record_url }}" target="_blank" rel="noopener">{{ record_url }}</a>
-                    </div>
-                </div>
-                {% endif %}
+                {% include "dataset/_zenodo_record.html" %}
                 {% if dataset.ds_meta_data.tags %}
                 <div class="row mb-2">
 

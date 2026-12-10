@@ -66,9 +66,13 @@ class DSMetaData(db.Model):
 
 
 def _dataset_record_url(metadata: DSMetaData) -> str | None:
-    if metadata.dataset_doi and metadata.deposition_id:
-        return get_zenodo_record_url(metadata.deposition_id)
-    return None
+    doi = metadata.dataset_doi
+    if not doi or not metadata.deposition_id:
+        return None
+    # Older seeders assigned placeholder DOIs and deposition IDs without publishing.
+    if doi in {"10.1234/dataset1", "10.1234/dataset2", "10.1234/dataset3", "10.1234/dataset4"}:
+        return None
+    return get_zenodo_record_url(metadata.deposition_id, doi)
 
 
 class DataSet(db.Model):
@@ -189,6 +193,7 @@ class BaseDataset(db.Model):
 class GameDataset(BaseDataset):
     __tablename__ = "game_dataset"
 
+    user = db.relationship("User")
     files = db.relationship("GameDatasetFile", back_populates="game_dataset", cascade="all, delete-orphan")
 
     def get_file_total_size(self):
@@ -203,6 +208,9 @@ class GameDataset(BaseDataset):
         from app.features.dataset.services import DataSetService
 
         return DataSetService().get_uvlhub_doi(self)
+
+    def get_zenodo_url(self):
+        return _dataset_record_url(self.ds_meta_data)
 
     def to_dict(self):
         """Same keys as DataSet.to_dict, so the explorer can list both types together."""
@@ -221,7 +229,7 @@ class GameDataset(BaseDataset):
             "tags": meta.tags.split(",") if meta.tags else [],
             "url": self.get_uvlhub_doi(),
             "download": f'{request.host_url.rstrip("/")}/dataset/game/download/{self.id}',
-            "zenodo": _dataset_record_url(meta),
+            "zenodo": self.get_zenodo_url(),
             "files": [file.to_dict() for file in self.files],
             "files_count": len(self.files),
             "total_size_in_bytes": self.get_file_total_size(),

@@ -348,13 +348,15 @@ class GameDataSetService(BaseService):
 
     def create_from_form(self, form, current_user) -> GameDataset:
         paths = self._temp_csv_paths(form.get_csv_filenames(), current_user)
+        metadata = form.get_dsmetadata()
+        metadata["dataset_doi"] = None
         main_author = {
             "name": f"{current_user.profile.surname}, {current_user.profile.name}",
             "affiliation": current_user.profile.affiliation,
             "orcid": current_user.profile.orcid,
         }
         try:
-            dsmetadata = self.dsmetadata_repository.create(commit=False, **form.get_dsmetadata())
+            dsmetadata = self.dsmetadata_repository.create(commit=False, **metadata)
             for author_data in [main_author] + form.get_authors():
                 author = self.author_repository.create(commit=False, ds_meta_data_id=dsmetadata.id, **author_data)
                 dsmetadata.authors.append(author)
@@ -384,7 +386,7 @@ class GameDataSetService(BaseService):
             shutil.move(os.path.join(source_dir, game_file.name), os.path.join(dest_dir, game_file.name))
 
     def upload_game_dataset(self, form, current_user) -> dict:
-        """Persist a GameHub dataset with its CSV files. Zenodo sync is handled separately."""
+        """Store a GameHub dataset and publish its CSV files through Zenodo."""
         try:
             game_dataset = self.create_from_form(form=form, current_user=current_user)
             self.move_csv_files(game_dataset, current_user)
@@ -394,8 +396,43 @@ class GameDataSetService(BaseService):
             logger.exception("Exception while creating GameHub dataset: %s", exc)
             return {"status": "error", "code": 500, "message": "The GameHub dataset could not be created"}
 
-        logger.info("Created GameHub dataset: %s", game_dataset.id)
-        return {"status": "ok", "code": 200, "message": "GameHub dataset uploaded successfully"}
+        # Import locally to avoid a circular import through the dataset feature.
+        from app.features.zenodo.services import ZenodoService
+
+        dataset_id = game_dataset.id
+        try:
+            zenodo = ZenodoService()
+            deposition_id = zenodo.create_new_deposition(game_dataset).get("id")
+            if not deposition_id:
+                raise ValueError("Zenodo did not return a deposition ID")
+
+            folder = self.get_folder(game_dataset)
+            for csv_file in game_dataset.files:
+                zenodo.upload_file_from_path(deposition_id, os.path.join(folder, csv_file.name), csv_file.name)
+
+            zenodo.publish_deposition(deposition_id)
+            doi = zenodo.get_doi(deposition_id)
+            if not doi:
+                raise ValueError("Zenodo did not return a DOI for the published deposition")
+            self.dsmetadata_repository.update(
+                game_dataset.ds_meta_data_id, deposition_id=deposition_id, dataset_doi=doi
+            )
+        except Exception:
+            self.dsmetadata_repository.session.rollback()
+            logger.exception("Could not synchronize GameHub dataset %s with Zenodo", dataset_id)
+            return {
+                "status": "partial",
+                "code": 200,
+                "message": "Your GameHub dataset was saved locally, but it could not be synchronized with Zenodo.",
+                "dataset_id": dataset_id,
+            }
+
+        return {
+            "status": "ok",
+            "code": 200,
+            "message": "GameHub dataset uploaded successfully",
+            "doi": doi,
+        }
 
 
 class AuthorService(BaseService):

@@ -5,11 +5,16 @@
 {% block content %}
 <a href="{{ url_for('explore.index') }}" class="btn btn-primary btn-sm mb-3">Explore more datasets</a>
 
+{% for message in get_flashed_messages(category_filter=["warning"]) %}
+<div class="alert alert-warning" role="alert">{{ message }}</div>
+{% endfor %}
+
 <div class="card">
     <div class="card-body">
         <p class="text-muted mb-1">GameHub dataset</p>
         <h1>{{ dataset.ds_meta_data.title }}</h1>
         <p>{{ dataset.ds_meta_data.description }}</p>
+        {% include "dataset/_game_uploaded_by.html" %}
         {% if dataset.ds_meta_data.authors %}
         <p>Authors: {{ dataset.ds_meta_data.authors | map(attribute='name') | join(', ') }}</p>
         {% endif %}
@@ -21,6 +26,8 @@
         {% endif %}
     </div>
 </div>
+
+{% include "dataset/_game_file_downloads.html" %}
 
 {% include "dataset/_game_csv_preview.html" %}
 {% endblock %}

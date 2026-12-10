@@ -6,6 +6,7 @@ file endpoints) as well as the ``/api/v1/datasets`` REST resource.
 
 import io
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from xml.etree import ElementTree
 
 import cachelib.simple
@@ -97,7 +98,7 @@ def test_unsynchronized_dataset_page_renders_for_its_owner(test_client, monkeypa
     assert "Work in progress" in body
     assert "Data Management Plan" in body
     assert "dataset-badge-heading" not in body
-    assert "Zenodo record" not in body
+    assert "Zenodo record" not in body and "Fakenodo record" not in body
 
 
 def test_unsynchronized_dataset_page_404s_once_the_dataset_has_a_doi(test_client):
@@ -122,25 +123,40 @@ def test_doi_landing_page_renders_the_dataset_and_sets_a_view_cookie(test_client
 
 
 @pytest.mark.parametrize(
-    ("api_url", "expected_link"),
+    ("api_url", "doi", "expected_link"),
     [
-        ("http://fakenodo:5000/api/deposit/depositions", "/fakenodo/records/7"),
-        ("https://sandbox.zenodo.org/api/deposit/depositions", "https://sandbox.zenodo.org/records/7"),
-        ("https://zenodo.org/api/deposit/depositions", "https://zenodo.org/records/7"),
+        (
+            "http://fakenodo:5000/api/deposit/depositions",
+            "10.0000/fakenodo.record-link",
+            "/fakenodo/records/7?doi=10.0000%2Ffakenodo.record-link",
+        ),
+        (
+            "https://sandbox.zenodo.org/api/deposit/depositions",
+            "10.5281/zenodo.7",
+            "https://sandbox.zenodo.org/records/7",
+        ),
+        ("https://zenodo.org/api/deposit/depositions", "10.5281/zenodo.7", "https://zenodo.org/records/7"),
     ],
     ids=["fakenodo", "sandbox", "production"],
 )
-def test_doi_landing_page_links_to_the_configured_record(test_client, monkeypatch, api_url, expected_link):
+def test_doi_landing_page_links_to_the_configured_record(test_client, monkeypatch, api_url, doi, expected_link):
     monkeypatch.setenv("ZENODO_API_URL", api_url)
+
+    def check_record(url, **kwargs):
+        assert url == f"http://fakenodo:5000{expected_link.removeprefix('/fakenodo')}"
+        return SimpleNamespace(status_code=200)
+
+    monkeypatch.setattr("app.features.zenodo.configuration.requests.head", check_record)
     user_id = _signup(test_client)
     with test_client.application.app_context():
-        _make_dataset(user_id, doi="10.1234/record-link")
+        _make_dataset(user_id, doi=doi)
 
-    response = test_client.get("/doi/10.1234/record-link/")
+    response = test_client.get(f"/doi/{doi}/")
 
     assert response.status_code == 200
     body = response.get_data(as_text=True)
-    assert "Zenodo record" in body
+    expected_label = "Fakenodo record" if expected_link.startswith("/fakenodo/") else "Zenodo record"
+    assert expected_label in body
     assert f'href="{expected_link}"' in body
 
 
@@ -158,7 +174,21 @@ def test_doi_landing_page_hides_unavailable_record_links(test_client, monkeypatc
     response = test_client.get("/doi/10.1234/record-link/")
 
     assert response.status_code == 200
-    assert "Zenodo record" not in response.get_data(as_text=True)
+    body = response.get_data(as_text=True)
+    assert "Zenodo record" not in body and "Fakenodo record" not in body
+
+
+def test_doi_landing_page_hides_legacy_sample_record(test_client, monkeypatch):
+    monkeypatch.setenv("ZENODO_API_URL", "https://zenodo.org/api/deposit/depositions")
+    user_id = _signup(test_client)
+    with test_client.application.app_context():
+        _make_dataset(user_id, doi="10.1234/dataset1", deposition_id=1)
+
+    response = test_client.get("/doi/10.1234/dataset1/")
+
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert "Zenodo record" not in body and "Fakenodo record" not in body
 
 
 def test_doi_landing_page_renders_a_dataset_without_tags(test_client):

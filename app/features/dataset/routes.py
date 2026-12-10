@@ -7,6 +7,7 @@ from flask import (
     Response,
     abort,
     current_app,
+    flash,
     jsonify,
     make_response,
     redirect,
@@ -21,9 +22,9 @@ from app import db
 from app.features.dataset import BADGE_CACHE_SECONDS, dataset_bp
 from app.features.dataset.badge import render_dataset_badge
 from app.features.dataset.forms import DataSetForm, GameDataSetForm
-from app.features.dataset.game_csv_preview import PREVIEW_COLUMNS, PREVIEW_LIMIT, read_game_csv_preview
+from app.features.dataset.game_csv_preview import PREVIEW_COLUMNS, PREVIEW_LIMIT, game_csv_path, read_game_csv_preview
 from app.features.dataset.game_csv_validator import GAMEHUB_COLUMNS, MANDATORY_COLUMNS
-from app.features.dataset.models import GameDataset
+from app.features.dataset.models import GameDataset, GameDatasetFile
 from app.features.dataset.services import (
     DataSetService,
     DOIMappingService,
@@ -33,6 +34,7 @@ from app.features.dataset.services import (
     GameDataSetService,
 )
 from app.features.dataset.urls import public_doi_url
+from app.features.zenodo.configuration import available_record_url
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +105,13 @@ def upload_game_dataset():
         return jsonify({"message": _form_errors_as_text(form.errors)}), 400
 
     result = game_dataset_service.upload_game_dataset(form=form, current_user=current_user)
-    return jsonify({"message": result["message"]}), result["code"]
+    payload = {"message": result["message"]}
+    if result["status"] == "ok":
+        payload["redirect_url"] = url_for("dataset.subdomain_index", doi=result["doi"])
+    elif result["status"] == "partial":
+        flash(result["message"], "warning")
+        payload["redirect_url"] = url_for("dataset.view_owned_game_dataset", dataset_id=result["dataset_id"])
+    return jsonify(payload), result["code"]
 
 
 @dataset_bp.route("/dataset/game/file/upload", methods=["POST"])
@@ -166,11 +174,30 @@ def download_dataset(dataset_id):
     return _record_dataset_download(response, dataset_id)
 
 
+def _get_downloadable_game_dataset(dataset_id):
+    dataset = db.get_or_404(GameDataset, dataset_id)
+    if not dataset.ds_meta_data.dataset_doi and current_user.get_id() != str(dataset.user_id):
+        abort(404)
+    return dataset
+
+
 @dataset_bp.route("/dataset/game/download/<int:dataset_id>", methods=["GET"])
 def download_game_dataset(dataset_id):
-    dataset = db.get_or_404(GameDataset, dataset_id)
+    dataset = _get_downloadable_game_dataset(dataset_id)
     tmp_dir, zip_name = dataset_service.build_download_archive(dataset, f"game_dataset_{dataset.id}")
     response = send_from_directory(tmp_dir, zip_name, as_attachment=True, mimetype="application/zip")
+    return _record_dataset_download(response, dataset_id, is_game=True)
+
+
+@dataset_bp.route("/dataset/game/download/<int:dataset_id>/files/<int:file_id>", methods=["GET"])
+def download_game_dataset_file(dataset_id, file_id):
+    dataset = _get_downloadable_game_dataset(dataset_id)
+    file = GameDatasetFile.query.filter_by(id=file_id, game_dataset_id=dataset_id).first_or_404()
+    try:
+        path = game_csv_path(dataset, file)
+    except ValueError:
+        abort(404)
+    response = send_from_directory(path.parent.resolve(), path.name, as_attachment=True, mimetype="text/csv")
     return _record_dataset_download(response, dataset_id, is_game=True)
 
 
@@ -217,17 +244,20 @@ def subdomain_index(doi):
 
     dataset = _get_dataset_by_doi(doi)
     doi = dataset.ds_meta_data.dataset_doi
+    record_url = available_record_url(dataset.get_zenodo_url())
     badge = {
         "image_url": public_doi_url("dataset.dataset_badge", doi),
         "dataset_url": public_doi_url("dataset.subdomain_index", doi),
     }
     if isinstance(dataset, GameDataset):
         # DSViewRecord points at data_set, so GameHub views are not recorded yet
-        return render_game_csv_preview(dataset, "dataset/view_game_dataset.html", badge=badge)
+        return render_game_csv_preview(dataset, "dataset/view_game_dataset.html", badge=badge, record_url=record_url)
 
     # Save the cookie to the user's browser
     user_cookie = ds_view_record_service.create_cookie(dataset=dataset)
-    resp = make_response(render_template("dataset/view_dataset.html", dataset=dataset, badge=badge))
+    resp = make_response(
+        render_template("dataset/view_dataset.html", dataset=dataset, badge=badge, record_url=record_url)
+    )
     resp.set_cookie("view_cookie", user_cookie, max_age=60 * 60 * 24 * 365 * 2)
 
     return resp
@@ -253,7 +283,7 @@ def view_owned_game_dataset(dataset_id):
     return render_game_csv_preview(dataset, "dataset/view_game_csv_preview.html")
 
 
-def render_game_csv_preview(dataset, template, *, badge=None):
+def render_game_csv_preview(dataset, template, *, badge=None, record_url=None):
     files = sorted(dataset.files, key=lambda file: (file.name.casefold(), file.id))
     selected_id = request.args.get("csv")
     selected_file = next((file for file in files if str(file.id) == selected_id), None)
@@ -275,6 +305,7 @@ def render_game_csv_preview(dataset, template, *, badge=None):
         template,
         dataset=dataset,
         badge=badge,
+        record_url=record_url,
         files=files,
         selected_file=selected_file,
         columns=PREVIEW_COLUMNS,
