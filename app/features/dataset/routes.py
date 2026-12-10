@@ -7,6 +7,7 @@ from flask import (
     Response,
     abort,
     current_app,
+    flash,
     jsonify,
     make_response,
     redirect,
@@ -103,7 +104,13 @@ def upload_game_dataset():
         return jsonify({"message": _form_errors_as_text(form.errors)}), 400
 
     result = game_dataset_service.upload_game_dataset(form=form, current_user=current_user)
-    return jsonify({"message": result["message"]}), result["code"]
+    payload = {"message": result["message"]}
+    if result["status"] == "ok":
+        payload["redirect_url"] = url_for("dataset.subdomain_index", doi=result["doi"])
+    elif result["status"] == "partial":
+        flash(result["message"], "warning")
+        payload["redirect_url"] = url_for("dataset.view_owned_game_dataset", dataset_id=result["dataset_id"])
+    return jsonify(payload), result["code"]
 
 
 @dataset_bp.route("/dataset/game/file/upload", methods=["POST"])
