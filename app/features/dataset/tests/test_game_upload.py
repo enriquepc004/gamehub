@@ -1,4 +1,4 @@
-"""HTTP integration tests for the GameHub CSV upload flow (issue #4)."""
+"""HTTP integration tests for GameHub CSV upload and Zenodo synchronization."""
 
 import io
 import os
@@ -161,34 +161,111 @@ def test_non_csv_files_are_rejected(test_client, workdir, filename):
     assert response.get_json()["message"] == "No valid file: only .csv files are accepted"
 
 
-def test_game_dataset_is_created_with_multiple_csv_files(test_client, workdir):
+def test_game_dataset_is_created_with_multiple_csv_files(test_client, workdir, zenodo_http):
     user = _signup(test_client)
     _upload_csv(test_client, STEAM_CSV, "steam.csv")
     _upload_csv(test_client, INDIE_CSV, "indie.csv")
+    uploaded_files = {}
+    post = zenodo_http.post.side_effect
+
+    def capture_upload(url, **kwargs):
+        if "files" in kwargs:
+            uploaded_files[kwargs["data"]["name"]] = kwargs["files"]["file"].read()
+        return post(url, **kwargs)
+
+    zenodo_http.post.side_effect = capture_upload
 
     response = test_client.post("/dataset/game/upload", data=_dataset_form("steam.csv", "indie.csv"))
 
     assert response.status_code == 200, response.get_json()
     assert response.get_json()["message"] == "GameHub dataset uploaded successfully"
+    deposition_url = f"{ZENODO_API_URL}/{DEPOSITION_ID}"
+    assert [(call[0], call.args[0]) for call in zenodo_http.mock_calls] == [
+        ("post", ZENODO_API_URL),
+        ("post", f"{deposition_url}/files"),
+        ("post", f"{deposition_url}/files"),
+        ("post", f"{deposition_url}/actions/publish"),
+        ("get", deposition_url),
+    ]
+    create_call = zenodo_http.post.call_args_list[0]
+    assert create_call.kwargs["params"] == {"access_token": None}
+    assert create_call.kwargs["json"] == {
+        "metadata": {
+            "title": "Steam classics",
+            "description": "Famous Steam games",
+            "upload_type": "dataset",
+            "creators": [{"name": "Gamer, Gabe"}],
+            "keywords": ["steam", "uvlhub"],
+            "access_right": "open",
+            "license": "CC-BY-4.0",
+        },
+    }
+    assert uploaded_files == {"steam.csv": STEAM_CSV, "indie.csv": INDIE_CSV}
     with test_client.application.app_context():
         dataset = db.session.query(GameDataset).filter_by(user_id=user.id).one()
         assert dataset.ds_meta_data.title == "Steam classics"
         assert dataset.ds_meta_data.authors[0].name == "Gamer, Gabe"
+        assert dataset.ds_meta_data.deposition_id == DEPOSITION_ID
+        assert dataset.ds_meta_data.dataset_doi == DATASET_DOI
         assert sorted(f.name for f in dataset.files) == ["indie.csv", "steam.csv"]
         assert {f.name: f.size for f in dataset.files} == {"steam.csv": len(STEAM_CSV), "indie.csv": len(INDIE_CSV)}
 
         folder = GameDataSetService.get_folder(dataset)
         assert sorted(os.listdir(folder)) == ["indie.csv", "steam.csv"]
     assert os.listdir(workdir / "uploads" / "temp" / str(user.id)) == []
+    assert response.get_json()["redirect_url"] == f"/doi/{DATASET_DOI}/"
+    assert test_client.get(response.get_json()["redirect_url"]).status_code == 200
 
 
-def test_game_dataset_requires_at_least_one_csv(test_client, workdir):
+@pytest.mark.parametrize(
+    ("failure", "posts", "doi_lookups"),
+    [("creation", 1, 0), ("second-upload", 3, 0), ("publication", 4, 0), ("missing-doi", 4, 1)],
+)
+def test_failed_synchronization_keeps_game_dataset_local(test_client, workdir, zenodo_http, failure, posts, doi_lookups):
+    user = _signup(test_client)
+    _upload_csv(test_client, STEAM_CSV, "steam.csv")
+    _upload_csv(test_client, INDIE_CSV, "indie.csv")
+    post = zenodo_http.post.side_effect
+
+    def reject_at_expected_step(url, **kwargs):
+        if failure != "missing-doi" and zenodo_http.post.call_count == posts:
+            return Mock(status_code=500, json=lambda: {"message": "Service unavailable"})
+        return post(url, **kwargs)
+
+    zenodo_http.post.side_effect = reject_at_expected_step
+    if failure == "missing-doi":
+        zenodo_http.get.side_effect = None
+        zenodo_http.get.return_value = Mock(status_code=200, json=lambda: {})
+
+    response = test_client.post("/dataset/game/upload", data=_dataset_form("steam.csv", "indie.csv"))
+
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert "saved locally" in payload["message"]
+    assert zenodo_http.post.call_count == posts
+    assert zenodo_http.get.call_count == doi_lookups
+    with test_client.application.app_context():
+        dataset = db.session.query(GameDataset).filter_by(user_id=user.id).one()
+        assert dataset.ds_meta_data.dataset_doi is None
+        assert dataset.ds_meta_data.deposition_id is None
+        folder = GameDataSetService.get_folder(dataset)
+        assert sorted(os.listdir(folder)) == ["indie.csv", "steam.csv"]
+        assert payload["redirect_url"] == f"/dataset/game/{dataset.id}/"
+
+    preview = test_client.get(payload["redirect_url"])
+    assert preview.status_code == 200
+    assert payload["message"] in preview.get_data(as_text=True)
+
+
+def test_game_dataset_requires_at_least_one_csv(test_client, workdir, zenodo_http):
     _signup(test_client)
 
     response = test_client.post("/dataset/game/upload", data=_dataset_form())
 
     assert response.status_code == 400
     assert "at least one valid CSV file must be uploaded" in response.get_json()["message"]
+    zenodo_http.post.assert_not_called()
+    zenodo_http.get.assert_not_called()
 
 
 def test_game_dataset_requires_title_and_description(test_client, workdir):
