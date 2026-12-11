@@ -5,6 +5,7 @@ from flask import request
 from sqlalchemy import Enum as SQLAlchemyEnum
 
 from app import db
+from app.features.zenodo.configuration import get_zenodo_record_url
 
 
 class PublicationType(Enum):
@@ -64,6 +65,16 @@ class DSMetaData(db.Model):
     authors = db.relationship("Author", backref="ds_meta_data", lazy=True, cascade="all, delete")
 
 
+def _dataset_record_url(metadata: DSMetaData) -> str | None:
+    doi = metadata.dataset_doi
+    if not doi or not metadata.deposition_id:
+        return None
+    # Older seeders assigned placeholder DOIs and deposition IDs without publishing.
+    if doi in {"10.1234/dataset1", "10.1234/dataset2", "10.1234/dataset3", "10.1234/dataset4"}:
+        return None
+    return get_zenodo_record_url(metadata.deposition_id, doi)
+
+
 class DataSet(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
@@ -88,9 +99,7 @@ class DataSet(db.Model):
         return self.ds_meta_data.publication_type.name.replace("_", " ").title()
 
     def get_zenodo_url(self):
-        if self.ds_meta_data.dataset_doi and self.ds_meta_data.deposition_id:
-            return f"https://zenodo.org/record/{self.ds_meta_data.deposition_id}"
-        return None
+        return _dataset_record_url(self.ds_meta_data)
 
     def get_files_count(self):
         return sum(len(fm.files) for fm in self.feature_models)
@@ -138,6 +147,7 @@ class DSDownloadRecord(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
     dataset_id = db.Column(db.Integer, db.ForeignKey("data_set.id"))
+    game_dataset_id = db.Column(db.Integer, db.ForeignKey("game_dataset.id", name="fk_ds_download_record_game_dataset"))
     download_date = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     download_cookie = db.Column(db.String(36), nullable=False)  # Assuming UUID4 strings
 
@@ -183,6 +193,7 @@ class BaseDataset(db.Model):
 class GameDataset(BaseDataset):
     __tablename__ = "game_dataset"
 
+    user = db.relationship("User")
     files = db.relationship("GameDatasetFile", back_populates="game_dataset", cascade="all, delete-orphan")
 
     def get_file_total_size(self):
@@ -197,6 +208,9 @@ class GameDataset(BaseDataset):
         from app.features.dataset.services import DataSetService
 
         return DataSetService().get_uvlhub_doi(self)
+
+    def get_zenodo_url(self):
+        return _dataset_record_url(self.ds_meta_data)
 
     def to_dict(self):
         """Same keys as DataSet.to_dict, so the explorer can list both types together."""
@@ -215,9 +229,7 @@ class GameDataset(BaseDataset):
             "tags": meta.tags.split(",") if meta.tags else [],
             "url": self.get_uvlhub_doi(),
             "download": f'{request.host_url.rstrip("/")}/dataset/game/download/{self.id}',
-            "zenodo": (
-                f"https://zenodo.org/record/{meta.deposition_id}" if meta.dataset_doi and meta.deposition_id else None
-            ),
+            "zenodo": self.get_zenodo_url(),
             "files": [file.to_dict() for file in self.files],
             "files_count": len(self.files),
             "total_size_in_bytes": self.get_file_total_size(),

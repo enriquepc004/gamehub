@@ -245,6 +245,56 @@ def test_upload_file_raises_when_zenodo_rejects_the_upload(test_app, clean_datab
         assert requests_mock.post.call_args[1]["files"]["file"].closed
 
 
+def test_upload_file_from_path_posts_csv_bytes_with_the_supplied_name(test_app, tmp_path):
+    local_file = tmp_path / "stored.csv"
+    content = b"app_id,name\r\n1,Steam Game\r\n"
+    local_file.write_bytes(content)
+    uploaded = {"id": 99, "filename": "games.csv"}
+
+    def capture_post(url, *, params, data, files):
+        assert files["file"].read() == content
+        return _response(201, uploaded)
+
+    with test_app.app_context(), patch("app.features.zenodo.services.requests") as requests_mock:
+        service = ZenodoService()
+        requests_mock.post.side_effect = capture_post
+
+        assert service.upload_file_from_path(42, str(local_file), "games.csv") == uploaded
+
+        handle = requests_mock.post.call_args.kwargs["files"]["file"]
+        requests_mock.post.assert_called_once_with(
+            f"{service.ZENODO_API_URL}/42/files",
+            params=service.params,
+            data={"name": "games.csv"},
+            files={"file": handle},
+        )
+        assert handle.closed
+
+
+def test_upload_file_from_path_reports_rejection_and_closes_the_file(test_app, tmp_path):
+    local_file = tmp_path / "games.csv"
+    local_file.write_bytes(b"app_id,name\n1,Steam Game\n")
+
+    with test_app.app_context(), patch("app.features.zenodo.services.requests") as requests_mock:
+        service = ZenodoService()
+        requests_mock.post.return_value = _response(413, {"message": "too large"})
+
+        with pytest.raises(Exception, match="Failed to upload files.*too large"):
+            service.upload_file_from_path(42, str(local_file), local_file.name)
+
+        assert requests_mock.post.call_args.kwargs["files"]["file"].closed
+
+
+def test_upload_file_from_path_skips_http_when_the_local_file_is_missing(test_app, tmp_path):
+    with test_app.app_context(), patch("app.features.zenodo.services.requests") as requests_mock:
+        service = ZenodoService()
+
+        with pytest.raises(FileNotFoundError):
+            service.upload_file_from_path(42, str(tmp_path / "missing.csv"), "missing.csv")
+
+        requests_mock.post.assert_not_called()
+
+
 # --------------------------------------------------------------------------
 # publish_deposition / get_deposition / get_doi
 # --------------------------------------------------------------------------

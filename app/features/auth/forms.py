@@ -1,6 +1,6 @@
 from flask_wtf import FlaskForm
 from wtforms import BooleanField, PasswordField, StringField, SubmitField
-from wtforms.validators import DataRequired, Email, EqualTo, Length
+from wtforms.validators import DataRequired, Email, EqualTo, Length, Regexp
 
 
 class SignupForm(FlaskForm):
@@ -26,3 +26,17 @@ class ChangePasswordForm(FlaskForm):
         validators=[DataRequired(), EqualTo("new_password", message="New passwords must match.")],
     )
     submit = SubmitField("Change password")
+
+
+class TwoFactorLoginForm(FlaskForm):
+    code = StringField(
+        "Verification code",
+        validators=[
+            DataRequired(),
+            Regexp(
+                r"^\s*(\d{6}|[A-Za-z0-9]{4}[\s-]?[A-Za-z0-9]{4})\s*$",
+                message="Enter the 6-digit code from your authenticator app or a recovery code",
+            ),
+        ],
+    )
+    submit = SubmitField("Verify")

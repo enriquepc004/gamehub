@@ -76,12 +76,13 @@ def test_counts_reflect_the_rows_actually_persisted(test_app, clean_database):
 
 
 def test_get_uvlhub_doi_builds_a_url_from_the_configured_domain(test_app, clean_database, monkeypatch):
-    monkeypatch.setenv("DOMAIN", "uvlhub.test")
+    monkeypatch.setitem(test_app.config, "DOMAIN", "uvlhub.test")
+    monkeypatch.setitem(test_app.config, "PUBLIC_URL_SCHEME", "https")
     with test_app.app_context():
         owner = _make_user("owner@example.com")
-        dataset = _make_dataset(owner, title="Published", doi="10.1234/published")
+        dataset = _make_dataset(owner, title="Published", doi="10.1234/published#version")
 
-        assert DataSetService().get_uvlhub_doi(dataset) == "http://uvlhub.test/doi/10.1234/published"
+        assert DataSetService().get_uvlhub_doi(dataset) == "https://uvlhub.test/doi/10.1234/published%23version"
 
 
 def test_dsmetadata_service_updates_and_finds_by_doi(test_app, clean_database):

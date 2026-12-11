@@ -117,3 +117,70 @@ def test_disable_does_nothing_when_2fa_is_not_enabled(test_app):
 
         assert TwoFactorService().disable(user, "123456") is False
         assert user.two_factor_enabled is False
+
+
+# ----- Recovery codes (#26) -----
+
+
+def test_generate_recovery_codes_returns_ten_unique_codes_stored_hashed(test_app):
+    from app.features.auth.two_factor import RECOVERY_CODE_COUNT
+
+    with test_app.app_context():
+        user = enabled_user("rc-generate@example.com")
+
+        codes = TwoFactorService().generate_recovery_codes(user)
+
+        assert len(codes) == RECOVERY_CODE_COUNT == len(set(codes))
+        assert all(len(code) == 9 and code[4] == "-" for code in codes)
+        stored = user.recovery_codes
+        assert len(stored) == RECOVERY_CODE_COUNT
+        assert all(row.code_hash not in codes for row in stored)
+
+
+def test_recovery_code_works_only_once(test_app):
+    with test_app.app_context():
+        user = enabled_user("rc-once@example.com")
+        code = TwoFactorService().generate_recovery_codes(user)[0]
+
+        assert TwoFactorService().use_recovery_code(user, code) is True
+        assert TwoFactorService().use_recovery_code(user, code) is False
+        assert TwoFactorService().remaining_recovery_codes(user) == 9
+
+
+def test_recovery_code_accepts_lower_case_and_missing_dash(test_app):
+    with test_app.app_context():
+        user = enabled_user("rc-format@example.com")
+        code = TwoFactorService().generate_recovery_codes(user)[0]
+
+        assert TwoFactorService().use_recovery_code(user, f" {code.replace('-', '').lower()} ") is True
+
+
+def test_unknown_recovery_code_is_rejected(test_app):
+    with test_app.app_context():
+        user = enabled_user("rc-unknown@example.com")
+        codes = TwoFactorService().generate_recovery_codes(user)
+        unknown = next(c for c in ("AAAA-AAAA", "BBBB-BBBB", "CCCC-CCCC") if c not in codes)
+
+        assert TwoFactorService().use_recovery_code(user, unknown) is False
+        assert TwoFactorService().remaining_recovery_codes(user) == 10
+
+
+def test_regenerating_invalidates_the_old_codes(test_app):
+    with test_app.app_context():
+        user = enabled_user("rc-regen@example.com")
+        old = TwoFactorService().generate_recovery_codes(user)
+
+        new = TwoFactorService().regenerate_recovery_codes(user, pyotp.TOTP(user.totp_secret).now())
+
+        assert new and set(new).isdisjoint(old)
+        assert TwoFactorService().use_recovery_code(user, old[0]) is False
+        assert TwoFactorService().use_recovery_code(user, new[0]) is True
+
+
+def test_regenerating_requires_a_valid_totp_code(test_app):
+    with test_app.app_context():
+        user = enabled_user("rc-regen-bad@example.com")
+        old = TwoFactorService().generate_recovery_codes(user)
+
+        assert TwoFactorService().regenerate_recovery_codes(user, wrong_code(user.totp_secret)) is None
+        assert TwoFactorService().use_recovery_code(user, old[0]) is True

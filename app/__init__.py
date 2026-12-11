@@ -30,6 +30,7 @@ def create_app(config_name: str = "development") -> Flask:
     app = Flask(__name__)
 
     ConfigManager(app).load_config(config_name=config_name)
+    app.config.from_mapping(DOMAIN=os.getenv("DOMAIN"), PUBLIC_URL_SCHEME=os.getenv("PUBLIC_URL_SCHEME"))
     _apply_database_port(app)
     db.init_app(app)
     migrate.init_app(app, db)
@@ -86,7 +87,7 @@ def _setup_jinja_globals(app: Flask) -> None:
         context={
             "FLASK_APP_NAME": os.getenv("FLASK_APP_NAME"),
             "FLASK_ENV": os.getenv("FLASK_ENV"),
-            "DOMAIN": os.getenv("DOMAIN", "localhost"),
+            "DOMAIN": app.config["DOMAIN"] or "localhost",
             "APP_VERSION": get_app_version(),
         },
     )
